@@ -17,8 +17,10 @@ type ChartSeries = {
 function CandleCanvas({
   data,
   liveCandle,
+  mode,
 }: {
   data: ChartData;
+  mode: 'mock' | 'archive';
   liveCandle?: StockCandle;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -129,8 +131,9 @@ function CandleCanvas({
       />
       {latest ? (
         <p id={descriptionId}>
-          {latest.time} 마지막 모의 종가 {won.format(latest.close)}원 · 거래량{' '}
-          {won.format(latest.volume)}주
+          {latest.time}{' '}
+          {mode === 'archive' ? '마지막 저장 종가' : '마지막 모의 종가'}{' '}
+          {won.format(latest.close)}원 · 거래량 {won.format(latest.volume)}주
         </p>
       ) : null}
     </>
@@ -141,10 +144,12 @@ export function StockChart({
   candles,
   liveCandle,
   code,
+  mode = 'mock',
 }: {
   candles: StockCandle[];
   liveCandle?: StockCandle;
   code: string;
+  mode?: 'mock' | 'archive';
 }) {
   const data = useMemo(() => {
     try {
@@ -161,10 +166,16 @@ export function StockChart({
       ) : data.prices.length === 0 ? (
         <p>표시할 가격 데이터가 없습니다.</p>
       ) : (
-        <CandleCanvas key={code} data={data} liveCandle={liveCandle} />
+        <CandleCanvas
+          key={code}
+          data={data}
+          liveCandle={liveCandle}
+          mode={mode}
+        />
       )}
       <figcaption>
-        Mock 일봉 · 가격 원(KRW) · 거래량 주 · 상승 빨강 / 하락 파랑
+        {mode === 'archive' ? 'KIS 저장 일봉 · KRX · 원주가' : 'Mock 일봉'} ·
+        가격 원(KRW) · 거래량 주 · 상승 빨강 / 하락 파랑
         <br />
         TradingView Lightweight Charts™ · Copyright (с) 2025{' '}
         <a className="stock-link" href="https://www.tradingview.com/">

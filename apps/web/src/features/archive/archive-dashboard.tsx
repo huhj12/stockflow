@@ -1,0 +1,231 @@
+'use client';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { StockChart } from '../stocks/components/stock-chart';
+import {
+  ArchiveApiError,
+  fetchArchiveDetail,
+  fetchArchiveStocks,
+  type ArchiveStock,
+} from './archive-data';
+import './archive.css';
+const number = new Intl.NumberFormat('ko-KR');
+function Retry({ error, retry }: { error: Error; retry: () => void }) {
+  return (
+    <div role="alert">
+      <p>
+        {error instanceof ArchiveApiError && error.status === 401
+          ? '인증이 만료되었습니다. 페이지를 새로고침해 다시 로그인해 주세요.'
+          : '저장 데이터를 불러오지 못했습니다.'}
+      </p>
+      <button onClick={retry}>다시 시도</button>
+    </div>
+  );
+}
+function ArchiveDetail({ stock }: { stock: ArchiveStock }) {
+  const detail = useQuery({
+    queryKey: ['private-archive', 'detail', stock.code],
+    queryFn: ({ signal }) => fetchArchiveDetail(stock.code, signal),
+    retry: false,
+    gcTime: 0,
+  });
+  return (
+    <section
+      className="archive-detail stock-dashboard"
+      aria-label="저장 종목 상세"
+    >
+      <p className="eyebrow">
+        {stock.market} · {stock.code} · {stock.sector}
+      </p>
+      <h2>{stock.name}</h2>
+      {detail.isPending ? (
+        <p role="status">저장 일봉을 불러오는 중입니다.</p>
+      ) : detail.isError ? (
+        <Retry error={detail.error} retry={() => void detail.refetch()} />
+      ) : (
+        <>
+          {detail.data.quote ? (
+            <dl className="stock-metrics">
+              <div>
+                <dt>최신 저장 종가</dt>
+                <dd>{number.format(detail.data.quote.close)}원</dd>
+              </div>
+              <div>
+                <dt>거래일</dt>
+                <dd>{detail.data.quote.date}</dd>
+              </div>
+              <div>
+                <dt>거래량</dt>
+                <dd>{number.format(detail.data.quote.volume)}주</dd>
+              </div>
+            </dl>
+          ) : (
+            <p>저장된 종가가 없습니다.</p>
+          )}
+          {detail.data.quote ? (
+            <p>
+              수집 시각:{' '}
+              {new Date(detail.data.quote.collectedAt).toLocaleString('ko-KR', {
+                timeZone: 'Asia/Seoul',
+              })}{' '}
+              (한국시간)
+            </p>
+          ) : null}
+          <h3>일봉 · 거래량</h3>
+          <p>최근 90일 구간 · KRX · 원주가 · 실시간 현재가가 아닙니다.</p>
+          <StockChart
+            code={stock.code}
+            candles={detail.data.candles}
+            mode="archive"
+          />
+          {detail.data.candles.length ? (
+            <details>
+              <summary>일봉 데이터를 표로 보기</summary>
+              <div className="stock-table-scroll">
+                <table>
+                  <caption>저장 일봉 · 가격 원 · 거래량 주</caption>
+                  <thead>
+                    <tr>
+                      {['거래일', '시가', '고가', '저가', '종가', '거래량'].map(
+                        (label) => (
+                          <th key={label} scope="col">
+                            {label}
+                          </th>
+                        ),
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.data.candles.map((bar) => (
+                      <tr key={bar.timestamp}>
+                        <th scope="row">
+                          {new Date(bar.timestamp).toISOString().slice(0, 10)}
+                        </th>
+                        {[
+                          bar.open,
+                          bar.high,
+                          bar.low,
+                          bar.close,
+                          bar.volume,
+                        ].map((value, index) => (
+                          <td key={index}>{number.format(value)}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+export function ArchiveDashboard() {
+  const [input, setInput] = useState('');
+  const [query, setQuery] = useState('');
+  const [market, setMarket] = useState('');
+  const [selected, setSelected] = useState<ArchiveStock>();
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(input.trim()), 275);
+    return () => clearTimeout(timer);
+  }, [input]);
+  const stocks = useQuery({
+    queryKey: ['private-archive', 'stocks', query, market],
+    queryFn: ({ signal }) => fetchArchiveStocks(query, market, signal),
+    retry: false,
+    gcTime: 0,
+  });
+  return (
+    <main className="archive-workspace">
+      <header>
+        <p className="eyebrow">StockFlow · 개인용 데이터</p>
+        <h1>저장 일봉 워크스페이스</h1>
+        <p>
+          한국투자증권에서 수집한 본인 분석용 KRX 일봉입니다. 거래일과 수집
+          시각을 확인해 주세요.
+        </p>
+        <Link className="stock-link" href="/">
+          공개 Mock 화면으로 이동
+        </Link>
+      </header>
+      <div className="archive-grid">
+        <section
+          className="stock-dashboard archive-list"
+          aria-label="저장 종목 검색"
+        >
+          <h2>종목 탐색</h2>
+          <div className="stock-filters">
+            <label>
+              종목명 또는 종목코드
+              <input
+                type="search"
+                maxLength={100}
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+              />
+            </label>
+            <label>
+              시장
+              <select
+                value={market}
+                onChange={(event) => setMarket(event.target.value)}
+              >
+                <option value="">전체</option>
+                <option>KOSPI</option>
+                <option>KOSDAQ</option>
+              </select>
+            </label>
+          </div>
+          {stocks.isPending ? (
+            <p role="status">저장 종목을 불러오는 중입니다.</p>
+          ) : stocks.isError ? (
+            <Retry error={stocks.error} retry={() => void stocks.refetch()} />
+          ) : (
+            <>
+              <p role="status">
+                검색 결과 {stocks.data.total}개
+                {input.trim() !== query ? ' · 검색 중' : ''}
+              </p>
+              {!stocks.data.items.length ? (
+                <p>검색 결과가 없습니다.</p>
+              ) : (
+                <ul className="archive-stock-list">
+                  {stocks.data.items.map((stock) => (
+                    <li key={stock.code}>
+                      <button
+                        disabled={!/^[0-9]{6}$/.test(stock.code)}
+                        aria-pressed={selected?.code === stock.code}
+                        onClick={() => setSelected(stock)}
+                      >
+                        <strong>{stock.name}</strong>
+                        <span>
+                          {stock.code} · {stock.market}
+                          {!/^[0-9]{6}$/.test(stock.code)
+                            ? ' · 조회 준비 중'
+                            : ''}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </section>
+        {selected ? (
+          <ArchiveDetail key={selected.code} stock={selected} />
+        ) : (
+          <section className="stock-dashboard" aria-label="저장 종목 상세">
+            <h2>종목을 선택해 주세요</h2>
+            <p>
+              왼쪽 목록에서 종목을 선택하면 저장 종가와 일봉 차트가 표시됩니다.
+            </p>
+          </section>
+        )}
+      </div>
+    </main>
+  );
+}
