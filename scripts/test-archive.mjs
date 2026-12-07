@@ -19,7 +19,7 @@ const {
   ArchiveRepository,
   collectionLock,
 } = require('../apps/api/dist/archive/archive.repository.js');
-const { schemaV1 } = require('../apps/api/dist/archive/schema.js');
+const { schemaV1, schemaV2 } = require('../apps/api/dist/archive/schema.js');
 const {
   importMaster,
   parseMaster,
@@ -247,6 +247,30 @@ try {
   assert.equal((await repo.stocks('0139f0')).items[0].code, '0139F0');
   assert.equal((await repo.stocks('페이지', 'KOSDAQ')).total, 0);
 
+  // Regression: a composite constraint with the original name must never lose custom conditions.
+  const custom = await repo.pool.connect();
+  try {
+    await custom.query('BEGIN');
+    await custom.query('CREATE SCHEMA "' + schema + '_custom"');
+    await custom.query('SET LOCAL search_path TO "' + schema + '_custom"');
+    await custom.query(schemaV1);
+    await custom.query(
+      "ALTER TABLE archive_stocks DROP CONSTRAINT archive_stocks_code_check, ADD CONSTRAINT archive_stocks_code_check CHECK(code ~ '^[0-9]{6}$' AND code <> '000000')",
+    );
+    await custom.query(schemaV2);
+    const retained = await custom.query(
+      "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='archive_stocks'::regclass AND conname='archive_stocks_code_check'",
+    );
+    assert.ok(retained.rows[0]?.definition.includes('000000'));
+    await assert.rejects(
+      custom.query(
+        "INSERT INTO archive_stocks(code,name,market,sector) VALUES('000000','test','KOSPI','test')",
+      ),
+    );
+  } finally {
+    await custom.query('ROLLBACK');
+    custom.release();
+  }
   app = await NestFactory.create(AppModule, { logger: false });
   app.setGlobalPrefix('api');
   setupPrivateSwagger(app);
