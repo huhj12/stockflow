@@ -30,14 +30,12 @@ assert.ok(
   ['127.0.0.1', 'localhost', '[::1]'].includes(databaseUrl.hostname),
   'Only a loopback test database is allowed',
 );
-assert.match(
-  decodeURIComponent(databaseUrl.pathname),
-  /^\/[a-z0-9_]+_test$/,
+assert.ok(
+  /^\/[a-z0-9_]+_test$/.test(decodeURIComponent(databaseUrl.pathname)),
   'Database name must end in _test',
 );
-assert.equal(
-  databaseUrl.search,
-  '',
+assert.ok(
+  !databaseUrl.search,
   'Do not supply database connection options; the rehearsal isolates its own schema',
 );
 const schema = 'archive_release_' + randomUUID().replaceAll('-', '');
