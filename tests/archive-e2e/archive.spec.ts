@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test';
+test.beforeEach(async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-07T00:00:00Z') });
+});
 test('requires authentication on the page and every data handler', async ({
   request,
 }) => {
@@ -31,7 +34,9 @@ test.describe('authenticated personal workspace', () => {
     await page
       .getByRole('searchbox', { name: '종목명 또는 종목코드' })
       .fill('005930');
-    const samsung = page.getByRole('button', { name: /삼성전자/ });
+    const samsung = page
+      .getByRole('region', { name: '저장 종목 검색' })
+      .getByRole('button', { name: /삼성전자/ });
     await samsung.focus();
     await samsung.press('Enter');
     const detail = page.getByRole('region', { name: '저장 종목 상세' });
@@ -51,7 +56,10 @@ test.describe('authenticated personal workspace', () => {
     const old = await chart.elementHandle();
     await page.getByRole('button', { name: '종목 목록 보기' }).click();
     await page.getByRole('searchbox').fill('000660');
-    await page.getByRole('button', { name: /SK하이닉스/ }).click();
+    await page
+      .getByRole('region', { name: '저장 종목 검색' })
+      .getByRole('button', { name: /SK하이닉스/ })
+      .click();
     await expect(chart).toHaveAccessibleDescription(/202원/);
     expect(
       await old?.evaluate((el) => el.querySelectorAll('canvas').length),
@@ -67,24 +75,32 @@ test.describe('authenticated personal workspace', () => {
     await page.getByRole('combobox', { name: '시장' }).selectOption('KOSDAQ');
     await expect(page.getByRole('status')).toContainText('1개');
     await expect(
-      page.getByRole('button', { name: /에코프로비엠/ }),
+      page
+        .getByRole('region', { name: '저장 종목 검색' })
+        .getByRole('button', { name: /에코프로비엠/ }),
     ).toBeVisible();
     await page.getByRole('searchbox').fill('없는종목');
     await expect(page.getByText('검색 결과가 없습니다.')).toBeVisible();
     await page.getByRole('searchbox').fill('');
-    await page.getByRole('combobox').selectOption('');
-    await page.getByRole('button', { name: /NAVER/ }).click();
+    await page.getByRole('combobox', { name: '시장' }).selectOption('');
+    await page
+      .getByRole('region', { name: '저장 종목 검색' })
+      .getByRole('button', { name: /NAVER/ })
+      .click();
     await expect(page.getByText('저장된 종가가 없습니다.')).toBeVisible();
     await expect(
       page.getByText('표시할 가격 데이터가 없습니다.'),
     ).toBeVisible();
     let fail = true;
-    await page.route('**/archive/data/stocks/005930/candles', (route) =>
+    await page.route('**/archive/data/stocks/005930/candles*', (route) =>
       fail
         ? route.fulfill({ status: 502, json: { message: 'test' } })
         : route.continue(),
     );
-    await page.getByRole('button', { name: /삼성전자/ }).click();
+    await page
+      .getByRole('region', { name: '저장 종목 검색' })
+      .getByRole('button', { name: /삼성전자/ })
+      .click();
     await expect(
       page.getByRole('region', { name: '저장 종목 상세' }).getByRole('alert'),
     ).toContainText('저장 데이터를 불러오지 못했습니다.');

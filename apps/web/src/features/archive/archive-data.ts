@@ -66,7 +66,18 @@ export async function fetchArchiveStocks(
     signal,
   );
 }
-export async function fetchArchiveDetail(code: string, signal: AbortSignal) {
+export async function fetchArchiveStock(code: string, signal: AbortSignal) {
+  return (
+    (await fetchArchiveStocks(code, '', signal)).items.find(
+      (stock) => stock.code === code,
+    ) ?? null
+  );
+}
+export async function fetchArchiveDetail(
+  code: string,
+  signal: AbortSignal,
+  range?: { from: string; to: string },
+) {
   const [history, quote] = await Promise.all([
     read<{
       code: string;
@@ -75,7 +86,13 @@ export async function fetchArchiveDetail(code: string, signal: AbortSignal) {
       adjusted: false;
       items: ArchiveBar[];
       total: number;
-    }>('stocks/' + code + '/candles', signal),
+    }>(
+      'stocks/' +
+        code +
+        '/candles' +
+        (range ? '?' + new URLSearchParams(range) : ''),
+      signal,
+    ),
     read<ArchiveClose>('stocks/' + code + '/quote', signal).catch((error) => {
       if (error instanceof ArchiveApiError && error.status === 404) return null;
       throw error;
