@@ -169,7 +169,9 @@ test('changes bounded periods, restores history and ignores a late response', as
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/archive?code=005930');
   const period = page.getByRole('combobox', { name: '차트 기간' });
-  await expect(detail(page).getByRole('status')).toHaveText('저장 일봉 3개');
+  await expect(
+    detail(page).getByRole('status', { name: '저장 일봉 개수' }),
+  ).toHaveText('저장 일봉 3개');
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -186,9 +188,13 @@ test('changes bounded periods, restores history and ignores a late response', as
   await period.selectOption('30');
   await expect.poll(() => pending).toBe(true);
   await period.selectOption('365');
-  await expect(detail(page).getByRole('status')).toHaveText('저장 일봉 4개');
+  await expect(
+    detail(page).getByRole('status', { name: '저장 일봉 개수' }),
+  ).toHaveText('저장 일봉 4개');
   release();
-  await expect(detail(page).getByRole('status')).toHaveText('저장 일봉 4개');
+  await expect(
+    detail(page).getByRole('status', { name: '저장 일봉 개수' }),
+  ).toHaveText('저장 일봉 4개');
   await page.reload();
   await expect(period).toHaveValue('365');
   await page.goBack();
@@ -342,7 +348,9 @@ test('does not label available history as uncollected when the latest-close requ
     route.fulfill({ status: 404, json: { message: 'No stored daily close' } }),
   );
   await page.goto('/archive?code=005930');
-  await expect(detail(page).getByRole('status')).toHaveText('저장 일봉 3개');
+  await expect(
+    detail(page).getByRole('status', { name: '저장 일봉 개수' }),
+  ).toHaveText('저장 일봉 3개');
   await expect(
     detail(page).getByText('이 종목은 저장된 일봉이 없습니다.', {
       exact: true,

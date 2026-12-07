@@ -136,7 +136,9 @@ function ArchiveDetail({
           ) : null}
           <h3>일봉 · 거래량</h3>
           <p>최근 {days}일 구간 · KRX · 원주가 · 실시간 현재가가 아닙니다.</p>
-          <p role="status">저장 일봉 {detail.data.candles.length}개</p>
+          <p role="status" aria-label="저장 일봉 개수">
+            저장 일봉 {detail.data.candles.length}개
+          </p>
           {!detail.data.quote && !detail.data.candles.length ? (
             <p>이 종목은 저장된 일봉이 없습니다.</p>
           ) : !detail.data.candles.length ? (
