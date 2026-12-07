@@ -16,6 +16,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { isArchiveStockCode, ARCHIVE_CODE_PATTERN } from '@stockflow/shared';
 import { ArchiveRepository } from './archive.repository';
 import { ArchiveGuard } from './archive-auth';
 import { closedDate, dateWindows, shiftDate, validDate } from './config';
@@ -25,8 +26,10 @@ function source(value: unknown): 'kis' | 'fixture' {
   throw new BadRequestException('source must be kis or fixture');
 }
 function code(value: string) {
-  if (!/^[0-9]{6}$/.test(value))
-    throw new BadRequestException('code must contain six digits');
+  if (!isArchiveStockCode(value))
+    throw new BadRequestException(
+      'code must contain six uppercase letters or digits',
+    );
   return value;
 }
 const candleSchema = {
@@ -39,6 +42,25 @@ const candleSchema = {
     close: { type: 'integer' },
     volume: { type: 'integer' },
     collectedAt: { type: 'string', format: 'date-time' },
+  },
+};
+const catalogStockSchema = {
+  type: 'object',
+  properties: {
+    code: { type: 'string', example: '005930' },
+    name: { type: 'string' },
+    market: { type: 'string', enum: ['KOSPI', 'KOSDAQ'] },
+    sector: { type: 'string' },
+    metadataSource: { type: 'string' },
+    metadataUpdatedAt: { type: 'string', format: 'date-time' },
+    masterAsOf: { type: 'string', format: 'date', nullable: true },
+    storedCandleCount: { type: 'integer' },
+    firstTradeDate: {
+      type: 'string',
+      format: 'date',
+      nullable: true,
+    },
+    lastTradeDate: { type: 'string', format: 'date', nullable: true },
   },
 };
 @ApiTags('Private database archive')
@@ -58,7 +80,9 @@ export class ArchiveController {
     @Inject(ArchiveRepository) private readonly repo: ArchiveRepository,
   ) {}
   @Get('stocks')
-  @ApiOperation({ summary: 'DB 종목 검색 (초기 curated 30종목 카탈로그)' })
+  @ApiOperation({
+    summary: 'DB 등록 종목 검색·코드 커서 페이지·저장 일봉 범위',
+  })
   @ApiQuery({ name: 'query', required: false, type: String, maxLength: 100 })
   @ApiQuery({ name: 'market', required: false, enum: ['KOSPI', 'KOSDAQ'] })
   @ApiResponse({
@@ -68,22 +92,37 @@ export class ArchiveController {
       properties: {
         items: {
           type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              code: { type: 'string', example: '005930' },
-              name: { type: 'string' },
-              market: { type: 'string', enum: ['KOSPI', 'KOSDAQ'] },
-              sector: { type: 'string' },
-              metadataSource: { type: 'string' },
-            },
-          },
+          items: catalogStockSchema,
         },
         total: { type: 'integer' },
+        limit: { type: 'integer' },
+        nextCursor: { type: 'string', nullable: true },
+        scope: { type: 'string', enum: ['stored-catalog'] },
+        source: { type: 'string', enum: ['kis', 'fixture'] },
       },
     },
   })
-  stocks(@Query('query') query: unknown, @Query('market') market: unknown) {
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    minimum: 1,
+    maximum: 100,
+  })
+  @ApiQuery({
+    name: 'after',
+    required: false,
+    type: String,
+    pattern: ARCHIVE_CODE_PATTERN,
+  })
+  @ApiQuery({ name: 'source', required: false, enum: ['kis', 'fixture'] })
+  stocks(
+    @Query('query') query: unknown,
+    @Query('market') market: unknown,
+    @Query('limit') limit: unknown,
+    @Query('after') after: unknown,
+    @Query('source') inputSource: unknown,
+  ) {
     if (
       query !== undefined &&
       (typeof query !== 'string' || query.length > 100)
@@ -91,10 +130,37 @@ export class ArchiveController {
       throw new BadRequestException('query must be at most 100 characters');
     if (market !== undefined && market !== 'KOSPI' && market !== 'KOSDAQ')
       throw new BadRequestException('Invalid market');
+    if (
+      limit !== undefined &&
+      (typeof limit !== 'string' || !/^([1-9][0-9]?|100)$/.test(limit))
+    )
+      throw new BadRequestException('limit must be an integer from 1 to 100');
+    if (after !== undefined && !isArchiveStockCode(after))
+      throw new BadRequestException('Invalid after code');
     return this.repo.stocks(
       typeof query === 'string' ? query.trim() : '',
       market,
+      limit === undefined ? 50 : Number(limit),
+      after as string | undefined,
+      source(inputSource),
     );
+  }
+  @Get('stocks/:code')
+  @ApiResponse({ status: 200, schema: catalogStockSchema })
+  @ApiOperation({ summary: 'DB 등록 종목 메타데이터와 저장 범위 조회' })
+  @ApiParam({
+    name: 'code',
+    schema: { type: 'string', pattern: ARCHIVE_CODE_PATTERN },
+  })
+  @ApiQuery({ name: 'source', required: false, enum: ['kis', 'fixture'] })
+  @ApiResponse({ status: 404, description: 'Stock not registered' })
+  async stock(
+    @Param('code') input: string,
+    @Query('source') inputSource: unknown,
+  ) {
+    const row = await this.repo.stock(code(input), source(inputSource));
+    if (!row) throw new NotFoundException('Stock not registered');
+    return row;
   }
   @Get('stocks/:code/candles')
   @ApiOperation({
@@ -105,7 +171,7 @@ export class ArchiveController {
   @ApiParam({
     name: 'code',
     example: '005930',
-    schema: { type: 'string', pattern: '^[0-9]{6}$' },
+    schema: { type: 'string', pattern: ARCHIVE_CODE_PATTERN },
   })
   @ApiQuery({
     name: 'from',
@@ -166,7 +232,7 @@ export class ArchiveController {
   @ApiParam({
     name: 'code',
     example: '005930',
-    schema: { type: 'string', pattern: '^[0-9]{6}$' },
+    schema: { type: 'string', pattern: ARCHIVE_CODE_PATTERN },
   })
   @ApiQuery({ name: 'source', required: false, enum: ['kis', 'fixture'] })
   @ApiResponse({ status: 404, description: 'No stored daily close' })

@@ -301,7 +301,7 @@ test('retains a saved code through a metadata error and retries its label', asyn
     ),
   );
   let fail = true;
-  await page.route('**/archive/data/stocks?query=005930', (route) =>
+  await page.route('**/archive/data/stocks/005930', (route) =>
     fail
       ? route.fulfill({ status: 502, json: { message: 'test' } })
       : route.continue(),

@@ -1,3 +1,4 @@
+import { isArchiveStockCode } from '@stockflow/shared';
 import {
   archiveError,
   requestArchive,
@@ -10,9 +11,12 @@ export async function GET(
   const { path } = await context.params;
   const allowed =
     (path.length === 1 && path[0] === 'stocks') ||
+    (path.length === 2 &&
+      path[0] === 'stocks' &&
+      isArchiveStockCode(path[1])) ||
     (path.length === 3 &&
       path[0] === 'stocks' &&
-      /^[0-9]{6}$/.test(path[1]) &&
+      isArchiveStockCode(path[1]) &&
       ['quote', 'candles'].includes(path[2]));
   if (!allowed) return archiveError(404);
   const url = new URL(request.url);

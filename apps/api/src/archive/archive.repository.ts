@@ -1,8 +1,8 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
-import type { Stock } from '@stockflow/shared';
+import type { Stock, ArchiveStockPage } from '@stockflow/shared';
 import { archiveDatabaseUrl } from './config';
-import { schemaV1 } from './schema';
+import { schemaV1, schemaV2 } from './schema';
 import type { DailyBar } from './kis-client';
 export const collectionLock = 1515001;
 @Injectable()
@@ -29,6 +29,7 @@ export class ArchiveRepository implements OnModuleDestroy {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(1515000)');
       await client.query(schemaV1);
+      await client.query(schemaV2);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
@@ -67,13 +68,61 @@ export class ArchiveRepository implements OnModuleDestroy {
       throw error;
     }
   }
-  async stocks(query: string, market?: string) {
+  async catalogStocks(codes: string[]): Promise<Stock[]> {
+    return (
+      await this.pool.query(
+        'SELECT code,name,market,sector FROM archive_stocks WHERE code=ANY($1::text[]) ORDER BY code',
+        [codes],
+      )
+    ).rows;
+  }
+  async stocks(
+    query: string,
+    market?: string,
+    limit = 50,
+    after?: string,
+    source: 'kis' | 'fixture' = 'kis',
+    exactCode?: string,
+  ): Promise<ArchiveStockPage> {
+    // One statement provides a consistent total and page, including an empty final page.
     const result = await this.pool.query(
-      `SELECT code,name,market,sector,metadata_source AS "metadataSource" FROM archive_stocks
-   WHERE (strpos(lower(name),lower($1))>0 OR strpos(code,$1)>0) AND ($2::text IS NULL OR market=$2) ORDER BY code LIMIT 500`,
-      [query, market ?? null],
+      `WITH filtered AS MATERIALIZED (
+      SELECT code,name,market,sector,metadata_source AS "metadataSource",updated_at AS "metadataUpdatedAt",master_as_of::text AS "masterAsOf"
+      FROM archive_stocks WHERE (strpos(lower(name),lower($1))>0 OR strpos(lower(code),lower($1))>0) AND ($2::text IS NULL OR market=$2) AND ($6::text IS NULL OR code=$6)
+    ), page AS (SELECT * FROM filtered WHERE ($4::text IS NULL OR code COLLATE "C">$4 COLLATE "C") ORDER BY code COLLATE "C" LIMIT $3)
+    SELECT (SELECT count(*)::integer FROM filtered) AS total,
+      coalesce((SELECT jsonb_agg(row_data ORDER BY code COLLATE "C") FROM (
+        SELECT p.*,coverage.* FROM page p CROSS JOIN LATERAL (
+          SELECT count(*)::integer AS "storedCandleCount",min(trade_date)::text AS "firstTradeDate",max(trade_date)::text AS "lastTradeDate"
+          FROM archive_daily_candles WHERE code=p.code AND source=$5 AND exchange='KRX' AND adjusted=false
+        )coverage
+      )row_data),'[]'::jsonb) AS items`,
+      [
+        query,
+        market ?? null,
+        limit + 1,
+        after ?? null,
+        source,
+        exactCode ?? null,
+      ],
     );
-    return { items: result.rows, total: result.rowCount };
+    const rows = result.rows[0].items as ArchiveStockPage['items'];
+    const more = rows.length > limit;
+    const items = rows.slice(0, limit);
+    return {
+      items,
+      total: result.rows[0].total,
+      limit,
+      nextCursor: more ? items.at(-1)!.code : null,
+      scope: 'stored-catalog',
+      source,
+    };
+  }
+  async stock(code: string, source: 'kis' | 'fixture' = 'kis') {
+    return (
+      (await this.stocks('', undefined, 1, undefined, source, code)).items[0] ??
+      null
+    );
   }
   async candles(
     code: string,

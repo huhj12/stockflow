@@ -4,3 +4,5 @@ export type * from './watchlist';
 export type * from './holding';
 export type * from './candle';
 export type * from './quote-stream';
+export { isArchiveStockCode, ARCHIVE_CODE_PATTERN } from './archive';
+export type { ArchiveCatalogStock, ArchiveStockPage } from './archive';

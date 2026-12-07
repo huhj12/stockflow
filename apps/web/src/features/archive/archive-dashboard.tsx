@@ -7,7 +7,8 @@ import {
   parseArchiveLocation,
   type ArchiveLocation,
 } from './archive-location';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
+import { isArchiveStockCode } from '@stockflow/shared';
 import { StockChart } from '../stocks/components/stock-chart';
 import {
   ArchiveApiError,
@@ -70,6 +71,19 @@ function ArchiveDetail({
         {stock.market} · {stock.code} · {stock.sector}
       </p>
       <h2>{stock.name}</h2>
+      <details>
+        <summary>종목 메타데이터·저장 범위</summary>
+        <p>
+          출처: {stock.metadataSource} · 마스터 기준일:{' '}
+          {stock.masterAsOf ?? '미확인'}
+        </p>
+        <p>DB 메타데이터 갱신: {stock.metadataUpdatedAt ?? '미확인'}</p>
+        <p>
+          저장 일봉 전체 {stock.storedCandleCount ?? 0}개 ·{' '}
+          {stock.firstTradeDate ?? '없음'} ~ {stock.lastTradeDate ?? '없음'}
+        </p>
+        <p>이 정보만으로 거래정지·상장폐지 여부를 판정하지 않습니다.</p>
+      </details>
       <button
         aria-pressed={favorites.includes(stock.code)}
         disabled={
@@ -337,12 +351,17 @@ function ArchiveWorkspace({
   if (panel.code !== code) setPanel({ code, pane: code ? 'detail' : 'list' });
   const pane = panel.pane;
   const previousCode = useRef(code);
-  const stocks = useQuery({
-    queryKey: ['private-archive', 'stocks', query, market],
-    queryFn: ({ signal }) => fetchArchiveStocks(query, market, signal),
+  const stocks = useInfiniteQuery({
+    queryKey: ['private-archive', 'stock-pages', query, market],
+    initialPageParam: null as string | null,
+    queryFn: ({ signal, pageParam }) =>
+      fetchArchiveStocks(query, market, signal, pageParam),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
     retry: false,
     gcTime: 0,
   });
+  const catalogItems = stocks.data?.pages.flatMap((page) => page.items) ?? [];
+  const catalogTotal = stocks.data?.pages[0].total ?? 0;
   useEffect(() => {
     const hadSelection = previousCode.current;
     previousCode.current = code;
@@ -357,7 +376,7 @@ function ArchiveWorkspace({
         : document.querySelector<HTMLInputElement>('#archive-list input');
     target?.focus();
   }, [code, pane]);
-  const matched = stocks.data?.items.find((stock) => stock.code === code);
+  const matched = catalogItems.find((stock) => stock.code === code);
   return (
     <main className="archive-workspace">
       <header>
@@ -419,22 +438,23 @@ function ArchiveWorkspace({
           aria-label="저장 종목 검색"
         >
           <h2>종목 탐색</h2>
+          <p>DB 등록 종목 · 거래소 전체 상장 목록이 아닙니다.</p>
           <ArchiveFilters query={query} market={market} />
           {stocks.isPending ? (
             <p role="status">저장 종목을 불러오는 중입니다.</p>
-          ) : stocks.isError ? (
+          ) : stocks.isError && !stocks.data ? (
             <Retry error={stocks.error} retry={() => void stocks.refetch()} />
           ) : (
             <>
-              <p role="status">검색 결과 {stocks.data.total}개</p>
-              {!stocks.data.items.length ? (
+              <p role="status">검색 결과 {catalogTotal}개</p>
+              {!catalogItems.length ? (
                 <p>검색 결과가 없습니다.</p>
               ) : (
                 <ul className="archive-stock-list">
-                  {stocks.data.items.map((stock) => (
+                  {catalogItems.map((stock) => (
                     <li key={stock.code}>
                       <button
-                        disabled={!/^[0-9]{6}$/.test(stock.code)}
+                        disabled={!isArchiveStockCode(stock.code)}
                         aria-pressed={code === stock.code}
                         onClick={() => {
                           navigate({ code: stock.code });
@@ -444,7 +464,11 @@ function ArchiveWorkspace({
                         <strong>{stock.name}</strong>
                         <span>
                           {stock.code} · {stock.market}
-                          {!/^[0-9]{6}$/.test(stock.code)
+                          <br />
+                          {stock.lastTradeDate
+                            ? '최신 저장 ' + stock.lastTradeDate
+                            : '저장 일봉 없음'}
+                          {!isArchiveStockCode(stock.code)
                             ? ' · 조회 준비 중'
                             : ''}
                         </span>
@@ -453,6 +477,24 @@ function ArchiveWorkspace({
                   ))}
                 </ul>
               )}
+              <p>
+                불러온 종목 {catalogItems.length}개 / 검색 결과 {catalogTotal}개
+              </p>
+              {stocks.isFetchNextPageError ? (
+                <p role="alert">
+                  다음 종목 목록을 불러오지 못했습니다. 현재 목록은 유지됩니다.
+                </p>
+              ) : null}
+              {stocks.hasNextPage ? (
+                <button
+                  disabled={stocks.isFetchingNextPage}
+                  onClick={() => void stocks.fetchNextPage()}
+                >
+                  {stocks.isFetchingNextPage
+                    ? '종목 불러오는 중'
+                    : '종목 더 불러오기'}
+                </button>
+              ) : null}
             </>
           )}
         </section>
