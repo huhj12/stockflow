@@ -132,3 +132,52 @@ test('does not append an older query page to a new market result', async ({
   await expect(list).toContainText('검색 결과 1개');
   await expect(list.getByRole('listitem')).toHaveCount(1);
 });
+
+test('keeps a newer draft when the preceding search URL acknowledgment arrives late', async ({
+  page,
+}) => {
+  await page.goto('/archive');
+  await expect(
+    page.getByRole('region', { name: '저장 종목 검색' }).getByRole('status'),
+  ).toHaveText('검색 결과 125개');
+  await page.evaluate(() => {
+    const original = window.history.replaceState.bind(window.history);
+    let delayed: Parameters<History['replaceState']> | null = null;
+    window.history.replaceState = (...args) => {
+      if (
+        !args[0]?.__NA &&
+        !args[0]?._N &&
+        String(args[2]).includes('query=005930')
+      ) {
+        delayed = args;
+        Reflect.set(window, 'searchDelayed', true);
+        return;
+      }
+      original(...args);
+    };
+    Reflect.set(window, 'releaseSearch', () => {
+      window.history.replaceState = original;
+      if (delayed) original(...delayed);
+    });
+  });
+  const input = page.getByRole('searchbox', { name: '종목명 또는 종목코드' });
+  await input.fill('005930');
+  await page.clock.runFor(300);
+  await expect
+    .poll(() => page.evaluate(() => Reflect.get(window, 'searchDelayed')))
+    .toBe(true);
+  await input.fill('000660');
+  await page.evaluate(() => Reflect.get(window, 'releaseSearch')());
+  // Wait for the delayed search to render before advancing the new draft timer.
+  await expect(
+    page.getByRole('region', { name: '저장 종목 검색' }).getByRole('status'),
+  ).toHaveText('검색 결과 1개');
+  await expect(input).toHaveValue('000660');
+  await page.clock.runFor(300);
+  await expect(page).toHaveURL(/query=000660/);
+  await expect(
+    page
+      .getByRole('region', { name: '저장 종목 검색' })
+      .getByRole('button', { name: /SK하이닉스/ }),
+  ).toBeVisible();
+});

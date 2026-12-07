@@ -227,13 +227,24 @@ function ArchiveFilters({
   query: string;
   market: ArchiveLocation['market'];
 }) {
-  const [draft, setDraft] = useState({ query, market, input: query });
+  const [draft, setDraft] = useState({
+    query,
+    market,
+    input: query,
+    commit: null as { query: string; market: ArchiveLocation['market'] } | null,
+  });
   // Synchronize external navigation during render without remounting the focused input.
   if (draft.query !== query || draft.market !== market)
     setDraft({
       query,
       market,
-      input: draft.input.trim() === query ? draft.input : query,
+      // A delayed acknowledgment of our own search must not erase a newer keystroke.
+      input:
+        (draft.commit?.query === query && draft.commit.market === market) ||
+        draft.input.trim() === query
+          ? draft.input
+          : query,
+      commit: null,
     });
   const input = draft.input;
   const pendingSearch = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -247,6 +258,7 @@ function ArchiveFilters({
         query: state.query,
         market: state.market,
         input: state.query,
+        commit: null,
       });
     }
     window.addEventListener('popstate', restore);
@@ -254,10 +266,16 @@ function ArchiveFilters({
   }, []);
   useEffect(() => {
     if (input.trim() === query) return;
-    const timer = setTimeout(
-      () => navigate({ query: input.trim() }, true),
-      275,
-    );
+    const timer = setTimeout(() => {
+      const current = parseArchiveLocation(
+        new URLSearchParams(window.location.search),
+      );
+      setDraft((draft) => ({
+        ...draft,
+        commit: { query: input.trim(), market: current.market },
+      }));
+      navigate({ query: input.trim() }, true);
+    }, 275);
     pendingSearch.current = timer;
     return () => {
       clearTimeout(timer);
@@ -273,7 +291,7 @@ function ArchiveFilters({
           maxLength={100}
           value={input}
           onChange={(event) =>
-            setDraft({ query, market, input: event.target.value })
+            setDraft((draft) => ({ ...draft, input: event.target.value }))
           }
         />
       </label>
@@ -281,12 +299,14 @@ function ArchiveFilters({
         시장
         <select
           value={market}
-          onChange={(event) =>
-            navigate({
-              market: event.target.value as ArchiveLocation['market'],
-              query: input.trim(),
-            })
-          }
+          onChange={(event) => {
+            const nextMarket = event.target.value as ArchiveLocation['market'];
+            setDraft((draft) => ({
+              ...draft,
+              commit: { query: input.trim(), market: nextMarket },
+            }));
+            navigate({ market: nextMarket, query: input.trim() });
+          }}
         >
           <option value="">전체</option>
           <option>KOSPI</option>
