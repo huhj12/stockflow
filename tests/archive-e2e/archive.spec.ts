@@ -49,6 +49,7 @@ test.describe('authenticated personal workspace', () => {
       detail.getByRole('table', { name: '저장 일봉 · 가격 원 · 거래량 주' }),
     ).toContainText('2026-11-27');
     const old = await chart.elementHandle();
+    await page.getByRole('button', { name: '종목 목록 보기' }).click();
     await page.getByRole('searchbox').fill('000660');
     await page.getByRole('button', { name: /SK하이닉스/ }).click();
     await expect(chart).toHaveAccessibleDescription(/202원/);

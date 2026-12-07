@@ -1,6 +1,12 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import {
+  archiveHref,
+  parseArchiveLocation,
+  type ArchiveLocation,
+} from './archive-location';
 import { useQuery } from '@tanstack/react-query';
 import { StockChart } from '../stocks/components/stock-chart';
 import {
@@ -123,21 +129,165 @@ function ArchiveDetail({ stock }: { stock: ArchiveStock }) {
     </section>
   );
 }
-export function ArchiveDashboard() {
-  const [input, setInput] = useState('');
-  const [query, setQuery] = useState('');
-  const [market, setMarket] = useState('');
-  const [selected, setSelected] = useState<ArchiveStock>();
+
+function navigate(patch: Partial<ArchiveLocation>, replace = false) {
+  // Read current URL at commit time: a pending search must not overwrite a newer stock selection.
+  const state = parseArchiveLocation(
+    new URLSearchParams(window.location.search),
+  );
+  const href = archiveHref({ ...state, ...patch });
+  if (href !== window.location.pathname + window.location.search)
+    window.history[replace ? 'replaceState' : 'pushState'](null, '', href);
+}
+function ArchiveFilters({
+  query,
+  market,
+}: {
+  query: string;
+  market: ArchiveLocation['market'];
+}) {
+  const [draft, setDraft] = useState({ query, market, input: query });
+  // Synchronize external navigation during render without remounting the focused input.
+  if (draft.query !== query || draft.market !== market)
+    setDraft({
+      query,
+      market,
+      input: draft.input.trim() === query ? draft.input : query,
+    });
+  const input = draft.input;
+  const pendingSearch = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(input.trim()), 275);
-    return () => clearTimeout(timer);
-  }, [input]);
+    function restore() {
+      if (pendingSearch.current !== null) clearTimeout(pendingSearch.current);
+      const state = parseArchiveLocation(
+        new URLSearchParams(window.location.search),
+      );
+      setDraft({
+        query: state.query,
+        market: state.market,
+        input: state.query,
+      });
+    }
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
+  useEffect(() => {
+    if (input.trim() === query) return;
+    const timer = setTimeout(
+      () => navigate({ query: input.trim() }, true),
+      275,
+    );
+    pendingSearch.current = timer;
+    return () => {
+      clearTimeout(timer);
+      pendingSearch.current = null;
+    };
+  }, [input, query]);
+  return (
+    <div className="stock-filters">
+      <label>
+        종목명 또는 종목코드
+        <input
+          type="search"
+          maxLength={100}
+          value={input}
+          onChange={(event) =>
+            setDraft({ query, market, input: event.target.value })
+          }
+        />
+      </label>
+      <label>
+        시장
+        <select
+          value={market}
+          onChange={(event) =>
+            navigate({
+              market: event.target.value as ArchiveLocation['market'],
+              query: input.trim(),
+            })
+          }
+        >
+          <option value="">전체</option>
+          <option>KOSPI</option>
+          <option>KOSDAQ</option>
+        </select>
+      </label>
+    </div>
+  );
+}
+function ArchiveSelection({
+  code,
+  matched,
+}: {
+  code: string;
+  matched?: ArchiveStock;
+}) {
+  // A selected stock can be outside the current list filter, including on a pasted URL.
+  const metadata = useQuery({
+    queryKey: ['private-archive', 'stock', code],
+    queryFn: async ({ signal }) =>
+      (await fetchArchiveStocks(code, '', signal)).items.find(
+        (stock) => stock.code === code,
+      ) ?? null,
+    initialData: matched,
+    enabled: !matched,
+    gcTime: 0,
+    retry: false,
+  });
+  const stock = matched ?? metadata.data;
+  if (stock) return <ArchiveDetail stock={stock} />;
+  return (
+    <section
+      className="stock-dashboard archive-detail"
+      aria-label="저장 종목 상세"
+    >
+      {metadata.isPending ? (
+        <p role="status">선택 종목을 확인하는 중입니다.</p>
+      ) : metadata.isError ? (
+        <Retry error={metadata.error} retry={() => void metadata.refetch()} />
+      ) : (
+        <>
+          <h2>저장된 종목을 찾을 수 없습니다.</h2>
+          <p>종목코드 {code}를 확인해 주세요.</p>
+          <button onClick={() => navigate({ code: '' })}>종목 선택 해제</button>
+        </>
+      )}
+    </section>
+  );
+}
+function ArchiveWorkspace({
+  location,
+}: {
+  location: ArchiveLocation & { invalid: boolean };
+}) {
+  const { query, market, code } = location;
+  const [panel, setPanel] = useState<{ code: string; pane: 'list' | 'detail' }>(
+    { code, pane: code ? 'detail' : 'list' },
+  );
+  if (panel.code !== code) setPanel({ code, pane: code ? 'detail' : 'list' });
+  const pane = panel.pane;
+  const previousCode = useRef(code);
   const stocks = useQuery({
     queryKey: ['private-archive', 'stocks', query, market],
     queryFn: ({ signal }) => fetchArchiveStocks(query, market, signal),
     retry: false,
     gcTime: 0,
   });
+  useEffect(() => {
+    const hadSelection = previousCode.current;
+    previousCode.current = code;
+    if (
+      (!code && !hadSelection) ||
+      !window.matchMedia('(max-width:760px)').matches
+    )
+      return;
+    const target =
+      pane === 'detail'
+        ? document.getElementById('archive-detail')
+        : document.querySelector<HTMLInputElement>('#archive-list input');
+    target?.focus();
+  }, [code, pane]);
+  const matched = stocks.data?.items.find((stock) => stock.code === code);
   return (
     <main className="archive-workspace">
       <header>
@@ -151,44 +301,48 @@ export function ArchiveDashboard() {
           공개 Mock 화면으로 이동
         </Link>
       </header>
-      <div className="archive-grid">
+      {location.invalid ? (
+        <p role="alert">
+          주소의 검색 조건이 올바르지 않습니다. 잘못된 조건은 기본값으로
+          표시합니다.
+        </p>
+      ) : null}
+      <div
+        className="archive-pane-controls"
+        role="group"
+        aria-label="모바일 작업 영역"
+      >
+        <button
+          aria-pressed={pane === 'list'}
+          aria-controls="archive-list"
+          onClick={() => setPanel({ code, pane: 'list' })}
+        >
+          종목 목록 보기
+        </button>
+        <button
+          aria-pressed={pane === 'detail'}
+          aria-controls="archive-detail"
+          disabled={!code}
+          onClick={() => setPanel({ code, pane: 'detail' })}
+        >
+          선택 종목 보기
+        </button>
+      </div>
+      <div className="archive-grid" data-pane={pane}>
         <section
+          id="archive-list"
           className="stock-dashboard archive-list"
           aria-label="저장 종목 검색"
         >
           <h2>종목 탐색</h2>
-          <div className="stock-filters">
-            <label>
-              종목명 또는 종목코드
-              <input
-                type="search"
-                maxLength={100}
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-              />
-            </label>
-            <label>
-              시장
-              <select
-                value={market}
-                onChange={(event) => setMarket(event.target.value)}
-              >
-                <option value="">전체</option>
-                <option>KOSPI</option>
-                <option>KOSDAQ</option>
-              </select>
-            </label>
-          </div>
+          <ArchiveFilters query={query} market={market} />
           {stocks.isPending ? (
             <p role="status">저장 종목을 불러오는 중입니다.</p>
           ) : stocks.isError ? (
             <Retry error={stocks.error} retry={() => void stocks.refetch()} />
           ) : (
             <>
-              <p role="status">
-                검색 결과 {stocks.data.total}개
-                {input.trim() !== query ? ' · 검색 중' : ''}
-              </p>
+              <p role="status">검색 결과 {stocks.data.total}개</p>
               {!stocks.data.items.length ? (
                 <p>검색 결과가 없습니다.</p>
               ) : (
@@ -197,8 +351,11 @@ export function ArchiveDashboard() {
                     <li key={stock.code}>
                       <button
                         disabled={!/^[0-9]{6}$/.test(stock.code)}
-                        aria-pressed={selected?.code === stock.code}
-                        onClick={() => setSelected(stock)}
+                        aria-pressed={code === stock.code}
+                        onClick={() => {
+                          navigate({ code: stock.code });
+                          setPanel({ code, pane: 'detail' });
+                        }}
                       >
                         <strong>{stock.name}</strong>
                         <span>
@@ -215,17 +372,23 @@ export function ArchiveDashboard() {
             </>
           )}
         </section>
-        {selected ? (
-          <ArchiveDetail key={selected.code} stock={selected} />
-        ) : (
-          <section className="stock-dashboard" aria-label="저장 종목 상세">
-            <h2>종목을 선택해 주세요</h2>
-            <p>
-              왼쪽 목록에서 종목을 선택하면 저장 종가와 일봉 차트가 표시됩니다.
-            </p>
-          </section>
-        )}
+        <div id="archive-detail" tabIndex={-1}>
+          {code ? (
+            <ArchiveSelection key={code} code={code} matched={matched} />
+          ) : (
+            <section className="stock-dashboard" aria-label="저장 종목 상세">
+              <h2>종목을 선택해 주세요</h2>
+              <p>종목 목록에서 선택하면 저장 종가와 일봉 차트가 표시됩니다.</p>
+            </section>
+          )}
+        </div>
       </div>
     </main>
   );
+}
+export function ArchiveDashboard() {
+  const params = useSearchParams();
+  const location = parseArchiveLocation(new URLSearchParams(params.toString()));
+  // Only the detail owns a per-code lifecycle; search drafts survive stock changes.
+  return <ArchiveWorkspace location={location} />;
 }

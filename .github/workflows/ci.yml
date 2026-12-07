@@ -4,7 +4,8 @@ on:
   push:
     branches: [dev, main]
   pull_request:
-    branches: [main, dev]
+    # Stacked feature PRs use the same read-only checks before their parent merges.
+    branches: [main, dev, 'codex/**']
 
 permissions:
   contents: read

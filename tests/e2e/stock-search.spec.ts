@@ -22,6 +22,9 @@ test('finds Samsung Electronics by its six-digit code using the keyboard', async
   page,
 }) => {
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: '본문 바로가기' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
   const input = page.getByRole('searchbox', { name: '종목명 또는 종목코드' });
   await expect(input).toBeFocused();
   await page.keyboard.type('005930');
