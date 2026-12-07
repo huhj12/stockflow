@@ -131,3 +131,19 @@ Docker가 실행 중인 환경에서 `docker compose up --build --detach --wait 
 한투 KRX 일봉을 개인용 PostgreSQL에 중복 없이 저장하는 수집기와 보호된 `/api/archive` 조회·`/api/docs` Swagger를 추가했다. 기존 Mock 화면은 유지한다. 별도 Compose 실행·키 입력·cron·백업 전제와 검증 방법은 [개인용 아카이브](docs/private-data-archive.md)를 따른다. 실제 키 수집과 cron 등록은 한 종목 읽기 전용 검증 후 진행한다.
 
 DAY 15 개인 서버에서 삼성전자 실제 KIS 일봉 60개 저장·중복 재수집을 검증하고 매일 KST 19:10 cron을 활성화했다. [실수집 검증과 운영 경로](docs/day15-live-verification.md)를 참고한다.
+
+## DAY 16 정기 수집 확대와 DB 백업
+
+정기 수집 대상을 30종목으로 늘려 실제 수집을 검증하고, 기존 300종목 확장 데이터와 휴장일 판별기를 보존했다. 매일 KST 20:00 전체 DB 백업·14일 보관, 일요일 20:15 일회용 DB 복원 검증을 등록했다. [백업·복원 설계와 검증 결과](docs/day16-backup.md)를 참고한다.
+
+## DAY 17 개인용 저장 일봉과 WTS 방향
+
+인증된 개인 화면 /archive에 DB 종목 탐색·최신 저장 종가·일봉 캔들·거래량·데이터 표를 연결했다. 기본 공개 모드에서는 404이며 기존 Mock 시세와 구분한다. [실행·인증·검증 방법](docs/day17-private-workspace.md)을 따른다. [네이버 증권 조사와 WTS 기획](docs/wts-product-plan.md)에 국내 종목 탐색→차트 분석→관심종목 추적 중심의 후속 범위를 정리했다.
+
+## DAY 18 WTS 공통 메뉴와 탐색 복원
+
+공통 내비게이션·현재 메뉴·본문 바로가기를 제공한다. 개인 /archive는 query·market·code URL로 검색·시장·종목 선택을 복원하고 모바일 목록/상세 전환을 지원한다. [URL 계약·접근성·검증·PR 의존성](docs/day18-navigation.md)을 참고한다. 관심종목과 가상 포트폴리오는 기존 Mock 모드를 유지한다.
+
+## DAY 19 개인 패널과 기간 선택
+
+개인 /archive의 관심종목(최대 100개)·최근 본(최대 20개)과 30/90/365일 일봉 선택을 제공한다. 저장 키는 공개 Mock과 분리하고 코드·조회 시각만 영속화한다. 좁은 화면에서는 개인 목록 열기로 패널을 사용한다. [저장·기간·오류 복구·실행 계약](docs/day19-personal-panel.md)을 참고한다.

@@ -4,7 +4,8 @@ on:
   push:
     branches: [dev, main]
   pull_request:
-    branches: [main, dev]
+    # Stacked feature PRs use the same read-only checks before their parent merges.
+    branches: [main, dev, 'codex/**']
 
 permissions:
   contents: read
@@ -57,10 +58,17 @@ jobs:
         run: npm test
       - name: Verify private PostgreSQL archive and Swagger
         run: npm run test:archive
+      - name: Verify database backup and disposable restore
+        env:
+          ARCHIVE_DB_CONTAINER: ${{ job.services['archive-postgres'].id }}
+          ARCHIVE_DB_USER: stockflow_test
+        run: npm run test:backup
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run browser E2E
         run: npm run test:e2e
+      - name: Verify authenticated private archive UI
+        run: npm run test:e2e:archive
       - name: Upload failure artifacts
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
