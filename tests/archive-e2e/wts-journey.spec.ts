@@ -109,6 +109,10 @@ test('does not fetch hidden personal metadata until mobile panel opens', async (
   expect(
     await dialog.evaluate((el) => el.contains(document.activeElement)),
   ).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect(
+    dialog.getByRole('button', { name: '개인 패널 닫기' }),
+  ).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -259,4 +263,61 @@ test('recovers expired private data access without discarding the selected stock
   await detail(page).getByRole('button', { name: '다시 시도' }).click();
   await expect(chart(page).locator('canvas').first()).toBeVisible();
   await expect(page).toHaveURL(/code=005930/);
+});
+
+test('cancels pending personal metadata on close and can reopen cleanly', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 850 });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'stockflow.archive.library.v1',
+      JSON.stringify({ version: 1, favorites: ['005930'], recent: [] }),
+    );
+    const original = window.fetch;
+    Reflect.set(window, 'personalRequestCanceled', false);
+    window.fetch = (input, init) => {
+      if (String(input).endsWith('/archive/data/stocks/005930'))
+        init?.signal?.addEventListener(
+          'abort',
+          () => Reflect.set(window, 'personalRequestCanceled', true),
+          { once: true },
+        );
+      return original(input, init);
+    };
+  });
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let pending = false;
+  await page.route('**/archive/data/stocks/005930', async (route) => {
+    pending = true;
+    await gate;
+    await route.continue().catch(() => {});
+  });
+  await page.goto('/archive');
+  await expect(list(page).getByRole('status')).toHaveText('검색 결과 125개');
+  const trigger = page.getByRole('button', { name: '개인 목록 열기' });
+  await trigger.click();
+  await expect.poll(() => pending).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect
+    .poll(() =>
+      page.evaluate(() => Reflect.get(window, 'personalRequestCanceled')),
+    )
+    .toBe(true);
+  release();
+  await trigger.click();
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: /삼성전자/ }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(
+    page
+      .getByRole('complementary', { name: '개인 패널' })
+      .getByRole('button', { name: /삼성전자/ }),
+  ).toBeVisible();
 });

@@ -1,6 +1,8 @@
 # StockFlow
 
-국내 주식(KOSPI, KOSDAQ) 모니터링 포트폴리오. 국내 주식 종목 검색과 DAY 4 종목 상세·모의 시세를 제공한다.
+국내 종목 탐색→차트 분석→관심종목 추적→가상 포트폴리오를 제공하는 조회·분석형 WTS다. 공개 데모는 Mock이며, 인증된 개인 워크스페이스는 DB에 저장한 KIS KRX 일봉을 조회한다. 실제 주문·실제 실시간 시세는 지원하지 않는다.
+
+[포트폴리오 설명·아키텍처](docs/portfolio-case-study.md) · [통합 검증](docs/day21-wts-quality.md) · [성능 원본과 한계](docs/performance/day21-wts.md)
 
 ## 환경
 
@@ -10,7 +12,6 @@ Windows에서 프로젝트 내부 `.tools/node-v24.*-win-x64`를 설치한 경�
 ## 실행
 
 ```powershell
-$env:PATH = (Join-Path $PWD '.tools\node-v24.22.2-win-x64') + ';' + $env:PATH
 node --version # v24.x 확인
 npm ci
 npm run dev
@@ -31,12 +32,22 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-E2E는 빌드된 웹과 API를 직접 시작한다. 먼저 3000·4000 포트의 개발 서버를 종료한다.
+E2E는 빌드된 웹과 API를 직접 시작한다. 기존 서비스의 3000·4000 포트를 사용 중이면 아래처럼 별도 포트를 사용하며 운영 서버를 임의로 종료하지 않는다. 같은 .next 산출물을 사용하는 빌드·서버·검사는 순차 실행한다.
+
+```powershell
+$env:NEXT_PUBLIC_API_BASE_URL='http://localhost:4200/api'
+npm run build
+$env:PLAYWRIGHT_WEB_PORT='3200'
+$env:PLAYWRIGHT_API_PORT='4200'
+npm run test:e2e
+```
+
+일반 실행으로 복귀할 때 위 세 환경 변수를 현재 셸에서 제거하고 다시 build한다. 개인 화면의 합성 E2E는 [DAY 21 실행 안내](docs/day21-wts-quality.md)를 따른다.
 
 ## 구조와 설계
 
-- apps/web: Next.js App Router, React, TypeScript. 서버 상태는 TanStack Query, 클라이언트 상태는 Zustand를 사용한다. Zustand 스토어는 기능 구현 시 추가한다.
-- apps/api: NestJS. 상태 확인, 종목 목록·검색, 종목 상세 API를 제공한다.
+- apps/web: Next.js App Router, React, TypeScript. 서버 상태는 TanStack Query, 클라이언트 상태는 Zustand를 사용한다. 관심종목·개인 목록·가상 보유 스토어를 기능별로 분리한다.
+- apps/api: NestJS. 공개 Mock REST·WebSocket과 별도 보호된 개인 DB 조회·수집 명령을 제공한다.
 - packages/shared: 프레임워크 독립 도메인 타입. 런타임 입력 검증은 각 API 기능에서 추가한다.
 - docs/requirements.md: MVP 범위와 API 계약.
   단일 lockfile의 npm workspaces로 의존성을 관리한다. 초기 단계에서 별도 모노레포 빌드 도구를 도입하지 않고 공용 패키지를 먼저 컴파일한다. 공용 타입 변경 시 dev를 재시작하거나 shared 빌드를 다시 실행한다.
@@ -151,3 +162,7 @@ DAY 15 개인 서버에서 삼성전자 실제 KIS 일봉 60개 저장·중복 �
 ## DAY 20 종목 마스터와 조회 범위
 
 개인 저장 카탈로그의 영문 포함 6자리 코드, 정확한 전체 검색 건수·50개씩 이어 불러오기, 종목별 메타데이터 출처·기준일·저장 일봉 범위를 제공한다. 공개 Mock은 기존 계약을 유지한다. 마스터 파일 미리보기·명시적 반영과 데이터 보존형 v2 마이그레이션은 [실행 계약](docs/day20-catalog.md)을 따른다. 자동 전체 마스터 갱신·거래정지 판정·운영 반영은 포함하지 않는다. 기존 npm run dev 실행 방식과 개인 화면 서버 전용 설정을 재사용한다.
+
+## DAY 21 WTS 통합 품질
+
+키보드 탐색·관심/최근 목록·기간/새로고침을 통합 검증하고 모바일 닫힌 패널 조회와 Tab 경계를 보완했다. 패널/화면 이탈 시 요청 취소·차트 observer 정리를 확인한다. npm run bench:archive로 합성 UI의 동일 환경 검색·패널 요청 측정을 재현할 수 있다. 실제 측정값과 한계는 상단 문서를 참고한다. 운영 배포·PR 병합은 포함하지 않는다.
