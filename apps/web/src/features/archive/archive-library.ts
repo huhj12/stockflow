@@ -136,12 +136,8 @@ export function createArchiveLibrary(
         return Promise.resolve();
       set({
         ...apply(get(), op),
-        pending: [
-          ...get().pending.filter(
-            (p) => p.kind !== op.kind || p.code !== op.code,
-          ),
-          op,
-        ],
+        // Capacity and insertion order depend on earlier removals: retain the full journal.
+        pending: [...get().pending, op],
       });
       return flush();
     }
@@ -159,7 +155,7 @@ export function createArchiveLibrary(
           set({
             ...get().pending.reduce(apply, latest),
             ready: true,
-            status: get().pending.length ? 'error' : 'ready',
+            status: get().pending.length && !get().saving ? 'error' : 'ready',
           });
         } catch (error) {
           failure(error);

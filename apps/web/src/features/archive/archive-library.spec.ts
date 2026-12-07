@@ -131,3 +131,69 @@ describe('personal archive library', () => {
       expect(() => readArchiveLibrary(JSON.stringify(value))).toThrow();
   });
 });
+
+it('keeps an in-flight save distinct from a failed save during a storage event', async () => {
+  let raw: string | null = null;
+  const storage = {
+    getItem: () => raw,
+    setItem: (_key: string, value: string) => {
+      raw = value;
+    },
+  };
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const store = createArchiveLibrary(
+    () => storage,
+    async (job) => {
+      await gate;
+      job();
+    },
+  );
+  store.getState().load();
+  const saving = store.getState().favorite('005930', true);
+  raw = JSON.stringify({ version: 1, favorites: ['000660'], recent: [] });
+  store.getState().load();
+  expect(store.getState().saving).toBe(true);
+  expect(store.getState().status).toBe('ready');
+  expect(store.getState().favorites).toEqual(['000660', '005930']);
+  release();
+  await saving;
+  expect(store.getState().pending).toHaveLength(0);
+  expect(store.getState().saving).toBe(false);
+});
+
+it('replays all failed removals and additions in order at the 100-stock limit', async () => {
+  let fail = false;
+  let raw = JSON.stringify({
+    version: 1,
+    favorites: Array.from({ length: 100 }, (_, i) =>
+      String(i).padStart(6, '0'),
+    ),
+    recent: [],
+  });
+  const storage = {
+    getItem: () => raw,
+    setItem: (_key: string, value: string) => {
+      if (fail) throw new Error('quota');
+      raw = value;
+    },
+  };
+  const store = createArchiveLibrary(() => storage);
+  store.getState().load();
+  fail = true;
+  await store.getState().favorite('000000', false);
+  await store.getState().favorite('000100', true);
+  await store.getState().favorite('000001', false);
+  await store.getState().favorite('000000', true);
+  const expected = [...store.getState().favorites];
+  expect(expected).toHaveLength(100);
+  expect(expected).toContain('000100');
+  expect(expected.at(-1)).toBe('000000');
+  fail = false;
+  await store.getState().retry();
+  expect(store.getState().favorites).toEqual(expected);
+  expect(readArchiveLibrary(raw).favorites).toEqual(expected);
+  expect(store.getState().status).toBe('ready');
+});
