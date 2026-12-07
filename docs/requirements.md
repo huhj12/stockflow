@@ -118,3 +118,7 @@ ENABLE_PRIVATE_ARCHIVE_UI=1 및 서버 전용 PRIVATE_ARCHIVE_API_URL 설정 시
 ## DAY 18 공통 WTS 탐색
 
 공통 메뉴와 본문 바로가기를 제공하며 공개 Mock/개인 저장 일봉을 구분한다. 개인 /archive는 query·market·code를 URL 기준으로 복원하고 검색은 275ms 후 replace, 시장·종목 선택은 push한다. 선택 종목은 목록 필터와 독립적으로 조회한다. 부적절한 URL 조건 안내·미등록 종목 복구·모바일 목록/상세 전환과 키보드 포커스를 제공한다. 상세 계약과 후속 PR 의존성은 [DAY 18](day18-navigation.md)을 따른다.
+
+## DAY 19 개인 목록과 일봉 기간
+
+개인 /archive는 독립된 Zustand 저장소에 관심종목 100개·최근 본 20개를 코드·시각만 저장한다. Web Locks·storage 동기화·실패 의도 재시도·손상/미래 버전 보존을 제공한다. days=30/90/365(기본90)와 명시적 from/to로 기존 인증 일봉 API를 조회한다. 기간 키·취소 signal로 이전 응답과 구분하고 빈 구간·저장 일봉 없음·수집 누락의 불확실성을 안내한다. 3열 개인 패널과 좁은 화면의 dialog·포커스 복귀를 제공한다. [DAY 19 계약](day19-personal-panel.md)을 따른다. 공개 Mock·운영 데이터·기존 API 계약은 유지한다.

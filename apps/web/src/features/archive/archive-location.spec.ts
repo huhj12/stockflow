@@ -12,6 +12,7 @@ describe('workspace URL contract', () => {
       query: '삼성전자',
       market: 'KOSPI',
       code: '005930',
+      days: '90',
       invalid: false,
     });
   });
@@ -21,6 +22,7 @@ describe('workspace URL contract', () => {
       query: '',
       market: '',
       code: '',
+      days: '90',
       invalid: false,
     });
   });

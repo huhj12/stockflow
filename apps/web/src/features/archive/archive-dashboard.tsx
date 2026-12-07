@@ -13,8 +13,16 @@ import {
   ArchiveApiError,
   fetchArchiveDetail,
   fetchArchiveStocks,
+  fetchArchiveStock,
   type ArchiveStock,
 } from './archive-data';
+import { archiveRange, type ArchiveDays } from './archive-period';
+import {
+  useArchiveLibrary,
+  useLoadArchiveLibrary,
+  FAVORITE_LIMIT,
+} from './archive-library';
+import { ArchivePersonalPanel } from './archive-personal-panel';
 import './archive.css';
 const number = new Intl.NumberFormat('ko-KR');
 function Retry({ error, retry }: { error: Error; retry: () => void }) {
@@ -29,10 +37,27 @@ function Retry({ error, retry }: { error: Error; retry: () => void }) {
     </div>
   );
 }
-function ArchiveDetail({ stock }: { stock: ArchiveStock }) {
+function ArchiveDetail({
+  stock,
+  days,
+}: {
+  stock: ArchiveStock;
+  days: ArchiveDays;
+}) {
+  const [openedAt] = useState(() => new Date());
+  const range = archiveRange(days, openedAt);
+  const favorites = useArchiveLibrary((s) => s.favorites),
+    favorite = useArchiveLibrary((s) => s.favorite),
+    visit = useArchiveLibrary((s) => s.visit),
+    ready = useArchiveLibrary((s) => s.ready),
+    status = useArchiveLibrary((s) => s.status);
+  const writable = ready && status !== 'invalid' && status !== 'future';
+  useEffect(() => {
+    if (writable) void visit(stock.code);
+  }, [stock.code, visit, writable]);
   const detail = useQuery({
-    queryKey: ['private-archive', 'detail', stock.code],
-    queryFn: ({ signal }) => fetchArchiveDetail(stock.code, signal),
+    queryKey: ['private-archive', 'detail', stock.code, range.from, range.to],
+    queryFn: ({ signal }) => fetchArchiveDetail(stock.code, signal, range),
     retry: false,
     gcTime: 0,
   });
@@ -45,6 +70,37 @@ function ArchiveDetail({ stock }: { stock: ArchiveStock }) {
         {stock.market} · {stock.code} · {stock.sector}
       </p>
       <h2>{stock.name}</h2>
+      <button
+        aria-pressed={favorites.includes(stock.code)}
+        disabled={
+          !writable ||
+          (!favorites.includes(stock.code) &&
+            favorites.length >= FAVORITE_LIMIT)
+        }
+        onClick={() =>
+          void favorite(stock.code, !favorites.includes(stock.code))
+        }
+      >
+        {favorites.includes(stock.code)
+          ? '개인 관심종목 해제'
+          : '개인 관심종목 등록'}
+      </button>
+      <label className="archive-period">
+        차트 기간
+        <select
+          value={days}
+          onChange={(event) =>
+            navigate({ days: event.target.value as ArchiveDays })
+          }
+        >
+          <option value="30">30일</option>
+          <option value="90">90일</option>
+          <option value="365">365일</option>
+        </select>
+      </label>
+      <p>
+        {range.from} ~ {range.to} · 달력일 기준
+      </p>
       {detail.isPending ? (
         <p role="status">저장 일봉을 불러오는 중입니다.</p>
       ) : detail.isError ? (
@@ -79,7 +135,18 @@ function ArchiveDetail({ stock }: { stock: ArchiveStock }) {
             </p>
           ) : null}
           <h3>일봉 · 거래량</h3>
-          <p>최근 90일 구간 · KRX · 원주가 · 실시간 현재가가 아닙니다.</p>
+          <p>최근 {days}일 구간 · KRX · 원주가 · 실시간 현재가가 아닙니다.</p>
+          <p role="status" aria-label="저장 일봉 개수">
+            저장 일봉 {detail.data.candles.length}개
+          </p>
+          {!detail.data.quote && !detail.data.candles.length ? (
+            <p>이 종목은 저장된 일봉이 없습니다.</p>
+          ) : !detail.data.candles.length ? (
+            <p>
+              선택 기간에 저장된 일봉이 없습니다. 수집 누락 여부는 현재
+              데이터만으로 확정할 수 없습니다.
+            </p>
+          ) : null}
           <StockChart
             code={stock.code}
             candles={detail.data.candles}
@@ -218,24 +285,23 @@ function ArchiveFilters({
 function ArchiveSelection({
   code,
   matched,
+  days,
 }: {
   code: string;
   matched?: ArchiveStock;
+  days: ArchiveDays;
 }) {
   // A selected stock can be outside the current list filter, including on a pasted URL.
   const metadata = useQuery({
     queryKey: ['private-archive', 'stock', code],
-    queryFn: async ({ signal }) =>
-      (await fetchArchiveStocks(code, '', signal)).items.find(
-        (stock) => stock.code === code,
-      ) ?? null,
+    queryFn: ({ signal }) => fetchArchiveStock(code, signal),
     initialData: matched,
     enabled: !matched,
     gcTime: 0,
     retry: false,
   });
   const stock = matched ?? metadata.data;
-  if (stock) return <ArchiveDetail stock={stock} />;
+  if (stock) return <ArchiveDetail stock={stock} days={days} />;
   return (
     <section
       className="stock-dashboard archive-detail"
@@ -261,6 +327,10 @@ function ArchiveWorkspace({
   location: ArchiveLocation & { invalid: boolean };
 }) {
   const { query, market, code } = location;
+  const days = location.days ?? '90';
+  useLoadArchiveLibrary();
+  const libraryStatus = useArchiveLibrary((s) => s.status);
+  const personalTrigger = useRef<HTMLButtonElement>(null);
   const [panel, setPanel] = useState<{ code: string; pane: 'list' | 'detail' }>(
     { code, pane: code ? 'detail' : 'list' },
   );
@@ -301,6 +371,13 @@ function ArchiveWorkspace({
           공개 Mock 화면으로 이동
         </Link>
       </header>
+      {libraryStatus !== 'ready' ? (
+        <p role="status" className="portfolio-error">
+          {libraryStatus === 'error'
+            ? '개인 목록을 저장하지 못했습니다. 개인 목록에서 재시도해 주세요.'
+            : '개인 목록의 저장 형식을 확인해 주세요. 기존 내용은 보존했습니다.'}
+        </p>
+      ) : null}
       {location.invalid ? (
         <p role="alert">
           주소의 검색 조건이 올바르지 않습니다. 잘못된 조건은 기본값으로
@@ -328,6 +405,13 @@ function ArchiveWorkspace({
           선택 종목 보기
         </button>
       </div>
+      <button
+        className="archive-personal-trigger"
+        ref={personalTrigger}
+        aria-haspopup="dialog"
+      >
+        개인 목록 열기
+      </button>
       <div className="archive-grid" data-pane={pane}>
         <section
           id="archive-list"
@@ -374,7 +458,12 @@ function ArchiveWorkspace({
         </section>
         <div id="archive-detail" tabIndex={-1}>
           {code ? (
-            <ArchiveSelection key={code} code={code} matched={matched} />
+            <ArchiveSelection
+              key={code}
+              code={code}
+              matched={matched}
+              days={days}
+            />
           ) : (
             <section className="stock-dashboard" aria-label="저장 종목 상세">
               <h2>종목을 선택해 주세요</h2>
@@ -382,6 +471,14 @@ function ArchiveWorkspace({
             </section>
           )}
         </div>
+        <ArchivePersonalPanel
+          code={code}
+          trigger={personalTrigger}
+          onSelect={(next) => {
+            navigate({ code: next });
+            setPanel({ code, pane: 'detail' });
+          }}
+        />
       </div>
     </main>
   );

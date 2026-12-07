@@ -82,12 +82,17 @@ createServer((req, res) => {
           kind: 'daily-close',
           ...bars[2],
         });
+  const all = [{ ...bars[0], date: '2026-02-01' }, ...bars];
+  const from = url.searchParams.get('from'),
+    to = url.searchParams.get('to');
+  const selected =
+    from && to ? all.filter((bar) => bar.date >= from && bar.date <= to) : bars;
   send(200, {
     code,
     source: 'kis',
     exchange: 'KRX',
     adjusted: false,
-    items: empty ? [] : bars,
-    total: empty ? 0 : 3,
+    items: empty ? [] : selected,
+    total: empty ? 0 : selected.length,
   });
 }).listen(port, '127.0.0.1');
