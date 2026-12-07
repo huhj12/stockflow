@@ -157,3 +157,62 @@ test('marks the personal workspace menu and keeps public pages labelled as Mock'
     page.getByRole('link', { name: '개인 워크스페이스 메뉴' }),
   ).toHaveCount(0);
 });
+
+test('preserves an unfinished search when selecting another stock', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-12-07T00:00:00Z') });
+  await page.goto('/archive?code=005930');
+  await expect(page.getByRole('button', { name: /SK하이닉스/ })).toBeVisible();
+  await page.clock.pauseAt(new Date('2026-12-07T00:00:10Z'));
+  const input = page.getByRole('searchbox');
+  await input.fill('SK');
+  await page.getByRole('button', { name: /SK하이닉스/ }).click();
+  await expect(input).toHaveValue('SK');
+  await expect(page).toHaveURL(/code=000660/);
+  await page.clock.fastForward(300);
+  await expect(page).toHaveURL(/query=SK&code=000660/);
+  await expect(input).toHaveValue('SK');
+  await expect(
+    detail(page).getByRole('heading', { name: 'SK하이닉스' }),
+  ).toBeVisible();
+});
+test('reopens the same selected stock from the mobile list without adding history', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 850 });
+  await page.goto('/archive?code=005930');
+  await expect(
+    detail(page).getByRole('heading', { name: '삼성전자' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: '종목 목록 보기' }).click();
+  const before = await page.evaluate(() => history.length);
+  const button = page.getByRole('button', { name: /삼성전자/ });
+  await button.focus();
+  await button.press('Enter');
+  await expect(
+    detail(page).getByRole('heading', { name: '삼성전자' }),
+  ).toBeVisible();
+  await expect(page.locator('#archive-detail')).toBeFocused();
+  expect(await page.evaluate(() => history.length)).toBe(before);
+});
+
+test('cancels the draft when back changes only the selected code', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-12-07T00:00:00Z') });
+  await page.goto('/archive?code=005930');
+  await page.getByRole('button', { name: /SK하이닉스/ }).click();
+  await expect(page).toHaveURL(/code=000660/);
+  await page.clock.pauseAt(new Date('2026-12-07T00:00:10Z'));
+  const input = page.getByRole('searchbox');
+  await input.fill('취소할초안');
+  await page.goBack();
+  await expect(page).toHaveURL('/archive?code=005930');
+  await expect(input).toHaveValue('');
+  await page.clock.fastForward(300);
+  await expect(page).toHaveURL('/archive?code=005930');
+  await expect(
+    detail(page).getByRole('heading', { name: '삼성전자' }),
+  ).toBeVisible();
+});

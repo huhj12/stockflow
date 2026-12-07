@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   archiveHref,
@@ -155,13 +155,33 @@ function ArchiveFilters({
       input: draft.input.trim() === query ? draft.input : query,
     });
   const input = draft.input;
+  const pendingSearch = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    function restore() {
+      if (pendingSearch.current !== null) clearTimeout(pendingSearch.current);
+      const state = parseArchiveLocation(
+        new URLSearchParams(window.location.search),
+      );
+      setDraft({
+        query: state.query,
+        market: state.market,
+        input: state.query,
+      });
+    }
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
   useEffect(() => {
     if (input.trim() === query) return;
     const timer = setTimeout(
       () => navigate({ query: input.trim() }, true),
       275,
     );
-    return () => clearTimeout(timer);
+    pendingSearch.current = timer;
+    return () => {
+      clearTimeout(timer);
+      pendingSearch.current = null;
+    };
   }, [input, query]);
   return (
     <div className="stock-filters">
@@ -241,7 +261,12 @@ function ArchiveWorkspace({
   location: ArchiveLocation & { invalid: boolean };
 }) {
   const { query, market, code } = location;
-  const [pane, setPane] = useState<'list' | 'detail'>(code ? 'detail' : 'list');
+  const [panel, setPanel] = useState<{ code: string; pane: 'list' | 'detail' }>(
+    { code, pane: code ? 'detail' : 'list' },
+  );
+  if (panel.code !== code) setPanel({ code, pane: code ? 'detail' : 'list' });
+  const pane = panel.pane;
+  const previousCode = useRef(code);
   const stocks = useQuery({
     queryKey: ['private-archive', 'stocks', query, market],
     queryFn: ({ signal }) => fetchArchiveStocks(query, market, signal),
@@ -249,7 +274,13 @@ function ArchiveWorkspace({
     gcTime: 0,
   });
   useEffect(() => {
-    if (!code || !window.matchMedia('(max-width:760px)').matches) return;
+    const hadSelection = previousCode.current;
+    previousCode.current = code;
+    if (
+      (!code && !hadSelection) ||
+      !window.matchMedia('(max-width:760px)').matches
+    )
+      return;
     const target =
       pane === 'detail'
         ? document.getElementById('archive-detail')
@@ -284,7 +315,7 @@ function ArchiveWorkspace({
         <button
           aria-pressed={pane === 'list'}
           aria-controls="archive-list"
-          onClick={() => setPane('list')}
+          onClick={() => setPanel({ code, pane: 'list' })}
         >
           종목 목록 보기
         </button>
@@ -292,7 +323,7 @@ function ArchiveWorkspace({
           aria-pressed={pane === 'detail'}
           aria-controls="archive-detail"
           disabled={!code}
-          onClick={() => setPane('detail')}
+          onClick={() => setPanel({ code, pane: 'detail' })}
         >
           선택 종목 보기
         </button>
@@ -321,7 +352,10 @@ function ArchiveWorkspace({
                       <button
                         disabled={!/^[0-9]{6}$/.test(stock.code)}
                         aria-pressed={code === stock.code}
-                        onClick={() => navigate({ code: stock.code })}
+                        onClick={() => {
+                          navigate({ code: stock.code });
+                          setPanel({ code, pane: 'detail' });
+                        }}
                       >
                         <strong>{stock.name}</strong>
                         <span>
@@ -340,7 +374,7 @@ function ArchiveWorkspace({
         </section>
         <div id="archive-detail" tabIndex={-1}>
           {code ? (
-            <ArchiveSelection code={code} matched={matched} />
+            <ArchiveSelection key={code} code={code} matched={matched} />
           ) : (
             <section className="stock-dashboard" aria-label="저장 종목 상세">
               <h2>종목을 선택해 주세요</h2>
@@ -355,6 +389,6 @@ function ArchiveWorkspace({
 export function ArchiveDashboard() {
   const params = useSearchParams();
   const location = parseArchiveLocation(new URLSearchParams(params.toString()));
-  // A different selection owns its mobile panel and chart; URL changes restore it on back/forward.
-  return <ArchiveWorkspace key={location.code} location={location} />;
+  // Only the detail owns a per-code lifecycle; search drafts survive stock changes.
+  return <ArchiveWorkspace location={location} />;
 }
