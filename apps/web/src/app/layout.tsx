@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { QueryProvider } from '../providers/query-provider';
+import { WorkspaceShell } from '../features/workspace/workspace-shell';
 import './globals.css';
 export const metadata: Metadata = {
   title: 'StockFlow',
@@ -10,7 +11,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ko">
       <body>
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider>
+          <WorkspaceShell>{children}</WorkspaceShell>
+        </QueryProvider>
       </body>
     </html>
   );

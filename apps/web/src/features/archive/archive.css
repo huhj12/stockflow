@@ -63,3 +63,44 @@
     max-height: 230px;
   }
 }
+
+#archive-detail > .stock-dashboard {
+  height: 100%;
+}
+.archive-pane-controls {
+  display: none;
+  gap: 8px;
+  margin-top: 20px;
+}
+.archive-pane-controls button {
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid #637891;
+  border-radius: 8px;
+  background: #111d30;
+  color: #e8eef8;
+  font: inherit;
+}
+.archive-pane-controls button[aria-pressed='true'] {
+  border-color: #68dfbe;
+  color: #8debd2;
+}
+.archive-pane-controls button:disabled {
+  opacity: 0.5;
+}
+.archive-workspace :focus-visible {
+  outline: 2px solid #68dfbe;
+  outline-offset: 3px;
+}
+@media (max-width: 760px) {
+  .archive-pane-controls {
+    display: flex;
+  }
+  .archive-grid[data-pane='detail'] > #archive-list,
+  .archive-grid[data-pane='list'] > #archive-detail {
+    display: none;
+  }
+  .archive-stock-list {
+    max-height: 440px;
+  }
+}
