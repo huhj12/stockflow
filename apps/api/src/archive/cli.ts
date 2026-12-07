@@ -9,18 +9,20 @@ import { KisClient } from './kis-client';
 import { mockStocks } from '../stocks/stocks.mock';
 async function main() {
   const command = process.argv[2];
-  if (!['migrate', 'collect', 'import-master'].includes(command ?? ''))
-    throw new Error('Use migrate, collect, or import-master');
+  if (!['check', 'migrate', 'collect', 'import-master'].includes(command ?? ''))
+    throw new Error('Use check, migrate, collect, or import-master');
   const repo = new ArchiveRepository();
   try {
+    if (command === 'check') {
+      if (process.argv.length !== 3)
+        throw new Error('check does not accept arguments');
+      const result = await repo.checkSchema();
+      console.log(JSON.stringify(result));
+      if (!result.compatible) process.exitCode = 1;
+      return;
+    }
     if (command === 'migrate') {
-      await repo.migrate();
-      const seedClient = await repo.pool.connect();
-      try {
-        await repo.seed(mockStocks, seedClient);
-      } finally {
-        seedClient.release();
-      }
+      await repo.migrate(mockStocks);
       console.log('Archive migration completed');
       return;
     }

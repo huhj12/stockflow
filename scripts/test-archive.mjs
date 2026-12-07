@@ -51,7 +51,15 @@ const from = '2026-11-23',
   to = '2026-11-25';
 try {
   await admin.query('CREATE SCHEMA "' + schema + '"');
+  assert.equal((await repo.checkSchema()).compatible, false);
   await repo.pool.query(schemaV1);
+  assert.equal((await repo.checkSchema()).compatible, false);
+  assert.deepEqual(
+    (
+      await repo.pool.query('SELECT version FROM archive_schema_versions')
+    ).rows.map((r) => r.version),
+    [1],
+  );
   await repo.pool.query(
     "ALTER TABLE archive_stocks ADD CONSTRAINT custom_name_check CHECK(length(name)>0 AND name<>'TEST_FAIL')",
   );
@@ -63,6 +71,29 @@ try {
   }
   await repo.migrate();
   await repo.migrate();
+  assert.equal((await repo.checkSchema()).compatible, true);
+  await repo.pool.query(
+    'INSERT INTO archive_schema_versions(version) VALUES(3)',
+  );
+  assert.equal((await repo.checkSchema()).compatible, false);
+  await assert.rejects(repo.migrate(), /Unsupported future archive schema/);
+  assert.equal(
+    (
+      await repo.pool.query(
+        'SELECT max(version) AS latest FROM archive_schema_versions',
+      )
+    ).rows[0].latest,
+    3,
+  );
+  await repo.pool.query('DELETE FROM archive_schema_versions WHERE version=3');
+  await repo.pool.query(
+    'ALTER TABLE archive_stocks ALTER COLUMN master_as_of TYPE text USING master_as_of::text',
+  );
+  assert.equal((await repo.checkSchema()).compatible, false);
+  await repo.pool.query(
+    'ALTER TABLE archive_stocks ALTER COLUMN master_as_of TYPE date USING master_as_of::date',
+  );
+  assert.equal((await repo.checkSchema()).compatible, true);
   assert.equal(
     (await collectDaily(repo, provider, stocks, from, to)).status,
     'success',

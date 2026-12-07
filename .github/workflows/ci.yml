@@ -69,6 +69,15 @@ jobs:
         run: npm run test:e2e
       - name: Verify authenticated private archive UI
         run: npm run test:e2e:archive
+      - name: Rehearse real private archive release path
+        run: npm run test:release:archive
+      - name: Upload private release evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: archive-release-${{ github.run_id }}
+          path: test-results/archive-release-result.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload failure artifacts
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
