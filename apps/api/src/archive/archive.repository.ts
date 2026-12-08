@@ -23,13 +23,66 @@ export class ArchiveRepository implements OnModuleDestroy {
   async onModuleDestroy() {
     await this.pool.end();
   }
-  async migrate() {
+  async checkSchema() {
+    const client = await this.pool.connect();
+    try {
+      // A preflight must never migrate or repair data, even when pointed at an old database.
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      const { rows } = await client.query(
+        `SELECT to_regclass('archive_schema_versions') IS NOT NULL AS "versionsPresent",
+          (to_regclass('archive_stocks') IS NOT NULL AND to_regclass('archive_daily_candles') IS NOT NULL AND to_regclass('archive_collection_runs') IS NOT NULL) AS "archiveTablesPresent",
+          EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('archive_stocks') AND attname='master_as_of' AND atttypid='date'::regtype AND NOT attisdropped) AS "masterDateColumn"`,
+      );
+      const version = rows[0].versionsPresent
+        ? (
+            await client.query(
+              'SELECT coalesce(bool_or(version=2),false) AS applied, max(version) AS latest FROM archive_schema_versions',
+            )
+          ).rows[0]
+        : { applied: false, latest: null };
+      const versionApplied = version.applied as boolean;
+      const latestVersion = version.latest as number | null;
+      await client.query('COMMIT');
+      return {
+        compatible:
+          versionApplied &&
+          latestVersion === 2 &&
+          rows[0].archiveTablesPresent &&
+          rows[0].masterDateColumn,
+        requiredVersion: 2,
+        latestVersion,
+        versionApplied,
+        archiveTablesPresent: rows[0].archiveTablesPresent as boolean,
+        masterDateColumn: rows[0].masterDateColumn as boolean,
+      };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  async migrate(stocks: readonly Stock[] = []) {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(1515000)');
+      const versions = await client.query(
+        "SELECT to_regclass('archive_schema_versions') IS NOT NULL AS present",
+      );
+      if (
+        versions.rows[0].present &&
+        (
+          await client.query(
+            'SELECT max(version) AS latest FROM archive_schema_versions',
+          )
+        ).rows[0].latest > 2
+      )
+        throw new Error('Unsupported future archive schema');
       await client.query(schemaV1);
       await client.query(schemaV2);
+      // Schema and curated seed must commit together: a failed seed cannot leave half a release applied.
+      await this.seed(stocks, client);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
