@@ -1,8 +1,8 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
-import type { Stock } from '@stockflow/shared';
+import type { Stock, ArchiveStockPage } from '@stockflow/shared';
 import { archiveDatabaseUrl } from './config';
-import { schemaV1 } from './schema';
+import { schemaV1, schemaV2 } from './schema';
 import type { DailyBar } from './kis-client';
 export const collectionLock = 1515001;
 @Injectable()
@@ -23,12 +23,66 @@ export class ArchiveRepository implements OnModuleDestroy {
   async onModuleDestroy() {
     await this.pool.end();
   }
-  async migrate() {
+  async checkSchema() {
+    const client = await this.pool.connect();
+    try {
+      // A preflight must never migrate or repair data, even when pointed at an old database.
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      const { rows } = await client.query(
+        `SELECT to_regclass('archive_schema_versions') IS NOT NULL AS "versionsPresent",
+          (to_regclass('archive_stocks') IS NOT NULL AND to_regclass('archive_daily_candles') IS NOT NULL AND to_regclass('archive_collection_runs') IS NOT NULL) AS "archiveTablesPresent",
+          EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('archive_stocks') AND attname='master_as_of' AND atttypid='date'::regtype AND NOT attisdropped) AS "masterDateColumn"`,
+      );
+      const version = rows[0].versionsPresent
+        ? (
+            await client.query(
+              'SELECT coalesce(bool_or(version=2),false) AS applied, max(version) AS latest FROM archive_schema_versions',
+            )
+          ).rows[0]
+        : { applied: false, latest: null };
+      const versionApplied = version.applied as boolean;
+      const latestVersion = version.latest as number | null;
+      await client.query('COMMIT');
+      return {
+        compatible:
+          versionApplied &&
+          latestVersion === 2 &&
+          rows[0].archiveTablesPresent &&
+          rows[0].masterDateColumn,
+        requiredVersion: 2,
+        latestVersion,
+        versionApplied,
+        archiveTablesPresent: rows[0].archiveTablesPresent as boolean,
+        masterDateColumn: rows[0].masterDateColumn as boolean,
+      };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  async migrate(stocks: readonly Stock[] = []) {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(1515000)');
+      const versions = await client.query(
+        "SELECT to_regclass('archive_schema_versions') IS NOT NULL AS present",
+      );
+      if (
+        versions.rows[0].present &&
+        (
+          await client.query(
+            'SELECT max(version) AS latest FROM archive_schema_versions',
+          )
+        ).rows[0].latest > 2
+      )
+        throw new Error('Unsupported future archive schema');
       await client.query(schemaV1);
+      await client.query(schemaV2);
+      // Schema and curated seed must commit together: a failed seed cannot leave half a release applied.
+      await this.seed(stocks, client);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
@@ -67,13 +121,61 @@ export class ArchiveRepository implements OnModuleDestroy {
       throw error;
     }
   }
-  async stocks(query: string, market?: string) {
+  async catalogStocks(codes: string[]): Promise<Stock[]> {
+    return (
+      await this.pool.query(
+        'SELECT code,name,market,sector FROM archive_stocks WHERE code=ANY($1::text[]) ORDER BY code',
+        [codes],
+      )
+    ).rows;
+  }
+  async stocks(
+    query: string,
+    market?: string,
+    limit = 50,
+    after?: string,
+    source: 'kis' | 'fixture' = 'kis',
+    exactCode?: string,
+  ): Promise<ArchiveStockPage> {
+    // One statement provides a consistent total and page, including an empty final page.
     const result = await this.pool.query(
-      `SELECT code,name,market,sector,metadata_source AS "metadataSource" FROM archive_stocks
-   WHERE (strpos(lower(name),lower($1))>0 OR strpos(code,$1)>0) AND ($2::text IS NULL OR market=$2) ORDER BY code LIMIT 500`,
-      [query, market ?? null],
+      `WITH filtered AS MATERIALIZED (
+      SELECT code,name,market,sector,metadata_source AS "metadataSource",updated_at AS "metadataUpdatedAt",master_as_of::text AS "masterAsOf"
+      FROM archive_stocks WHERE (strpos(lower(name),lower($1))>0 OR strpos(lower(code),lower($1))>0) AND ($2::text IS NULL OR market=$2) AND ($6::text IS NULL OR code=$6)
+    ), page AS (SELECT * FROM filtered WHERE ($4::text IS NULL OR code COLLATE "C">$4 COLLATE "C") ORDER BY code COLLATE "C" LIMIT $3)
+    SELECT (SELECT count(*)::integer FROM filtered) AS total,
+      coalesce((SELECT jsonb_agg(row_data ORDER BY code COLLATE "C") FROM (
+        SELECT p.*,coverage.* FROM page p CROSS JOIN LATERAL (
+          SELECT count(*)::integer AS "storedCandleCount",min(trade_date)::text AS "firstTradeDate",max(trade_date)::text AS "lastTradeDate"
+          FROM archive_daily_candles WHERE code=p.code AND source=$5 AND exchange='KRX' AND adjusted=false
+        )coverage
+      )row_data),'[]'::jsonb) AS items`,
+      [
+        query,
+        market ?? null,
+        limit + 1,
+        after ?? null,
+        source,
+        exactCode ?? null,
+      ],
     );
-    return { items: result.rows, total: result.rowCount };
+    const rows = result.rows[0].items as ArchiveStockPage['items'];
+    const more = rows.length > limit;
+    const items = rows.slice(0, limit);
+    return {
+      items,
+      total: result.rows[0].total,
+      limit,
+      nextCursor: more ? items.at(-1)!.code : null,
+      scope: 'stored-catalog',
+      source,
+    };
+  }
+  async stock(code: string, source: 'kis' | 'fixture' = 'kis') {
+    return (
+      (await this.stocks('', undefined, 1, undefined, source, code)).items[0] ??
+      null
+    );
   }
   async candles(
     code: string,

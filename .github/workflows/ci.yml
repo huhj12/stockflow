@@ -69,6 +69,15 @@ jobs:
         run: npm run test:e2e
       - name: Verify authenticated private archive UI
         run: npm run test:e2e:archive
+      - name: Rehearse real private archive release path
+        run: npm run test:release:archive
+      - name: Upload private release evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: archive-release-${{ github.run_id }}
+          path: test-results/archive-release-result.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload failure artifacts
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -98,6 +107,17 @@ jobs:
         run: npm ci
       - name: Validate Compose configuration
         run: docker compose config --quiet
+      - name: Validate isolated production runtime configuration
+        env:
+          STOCKFLOW_API_IMAGE: stockflow-api:fixture
+          STOCKFLOW_PUBLIC_WEB_IMAGE: stockflow-web:fixture
+          STOCKFLOW_PRIVATE_WEB_IMAGE: stockflow-private-web:fixture
+          STOCKFLOW_PROTECTED_ENV: ${{ runner.temp }}/stockflow-private-fixture.env
+        run: |
+          node <<'NODE'
+          require('node:fs').writeFileSync(process.env.STOCKFLOW_PROTECTED_ENV, ['POSTGRES_PASSWORD=fixture-only', 'PRIVATE_API_PASSWORD=fixture-runtime-config-only'].join('\n'), {mode:0o600})
+          NODE
+          docker compose --env-file "$STOCKFLOW_PROTECTED_ENV" -f compose.production.yaml config --quiet
       - name: Build and start production containers
         run: docker compose up --build --detach --wait --wait-timeout 180
       - name: Verify web, REST and WebSocket

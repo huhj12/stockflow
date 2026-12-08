@@ -1,4 +1,7 @@
 import 'reflect-metadata';
+import { readFile, stat } from 'node:fs/promises';
+import { isArchiveStockCode } from '@stockflow/shared';
+import { parseMaster, importMaster } from './master';
 import { ArchiveRepository } from './archive.repository';
 import { collectDaily } from './collector';
 import { closedDate, dateWindows, shiftDate } from './config';
@@ -6,19 +9,37 @@ import { KisClient } from './kis-client';
 import { mockStocks } from '../stocks/stocks.mock';
 async function main() {
   const command = process.argv[2];
-  if (command !== 'migrate' && command !== 'collect')
-    throw new Error('Use migrate or collect');
+  if (!['check', 'migrate', 'collect', 'import-master'].includes(command ?? ''))
+    throw new Error('Use check, migrate, collect, or import-master');
   const repo = new ArchiveRepository();
   try {
+    if (command === 'check') {
+      if (process.argv.length !== 3)
+        throw new Error('check does not accept arguments');
+      const result = await repo.checkSchema();
+      console.log(JSON.stringify(result));
+      if (!result.compatible) process.exitCode = 1;
+      return;
+    }
     if (command === 'migrate') {
-      await repo.migrate();
-      const seedClient = await repo.pool.connect();
-      try {
-        await repo.seed(mockStocks, seedClient);
-      } finally {
-        seedClient.release();
-      }
+      await repo.migrate(mockStocks);
       console.log('Archive migration completed');
+      return;
+    }
+    if (command === 'import-master') {
+      const file = process.argv[3];
+      if (
+        !file ||
+        process.argv.slice(4).some((flag) => flag !== '--apply') ||
+        (await stat(file)).size > 8 * 1024 * 1024
+      )
+        throw new Error('Invalid master file');
+      const batch = parseMaster(JSON.parse(await readFile(file, 'utf8')));
+      console.log(
+        JSON.stringify(
+          await importMaster(repo, batch, process.argv.includes('--apply')),
+        ),
+      );
       return;
     }
     if (process.env.KIS_ENV !== 'prod')
@@ -35,12 +56,12 @@ async function main() {
       requested &&
       (!requested.length ||
         new Set(requested).size !== requested.length ||
-        requested.some((c) => !mockStocks.some((s) => s.code === c)))
+        requested.some((c) => !isArchiveStockCode(c)))
     )
       throw new Error('ARCHIVE_CODES must contain unique catalog codes');
-    const stocks = requested
-      ? mockStocks.filter((s) => requested.includes(s.code))
-      : mockStocks;
+    const stocks = requested ? await repo.catalogStocks(requested) : mockStocks;
+    if (requested && stocks.length !== requested.length)
+      throw new Error('Requested code is not in the stored catalog');
     const provider = new KisClient(
       process.env.KIS_APP_KEY ?? '',
       process.env.KIS_APP_SECRET ?? '',

@@ -1,0 +1,220 @@
+{
+  "label": "day21-after",
+  "measuredAt": "2026-12-07T23:13:27.240Z",
+  "sourceCommit": "f39b07c245cba914d25d13b74b276e838098d8a0",
+  "panelSourceSha256": "fc26b6714cfd4b0fd89f0ce302468bd6b1cbd6099b279afc1faf96a72794164c",
+  "trackedWorktreeDirty": false,
+  "environment": {
+    "os": "win32 10.0.26300",
+    "cpu": "Intel(R) Core(TM) i5-9400F CPU @ 2.90GHz",
+    "logicalCpus": 6,
+    "node": "v24.22.1",
+    "chromium": "156.0.8078.4",
+    "build": "Next production (no profiler)",
+    "fixture": "scripts/archive-ui-fixture.mjs, 125 synthetic stocks; no KIS/DB",
+    "cpuThrottling": 1,
+    "network": "loopback, no throttling",
+    "warmups": 2,
+    "samples": 7,
+    "debounceMs": 275,
+    "panelObservationMs": 500
+  },
+  "panels": [
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "closedMetadataRequests": 20,
+      "openMetadataRequests": 0,
+      "closedDomElements": 432
+    },
+    {
+      "viewport": {
+        "width": 375,
+        "height": 850
+      },
+      "closedMetadataRequests": 0,
+      "openMetadataRequests": 20,
+      "closedDomElements": 322
+    }
+  ],
+  "summaries": [
+    {
+      "width": 1440,
+      "elapsedMs": {
+        "n": 7,
+        "p50": 309.90000000596046,
+        "p95": 324.7999999821186,
+        "min": 308.7999999821186,
+        "max": 324.7999999821186
+      },
+      "httpMs": {
+        "n": 7,
+        "p50": 5.300000011920929,
+        "p95": 5.700000017881393,
+        "min": 5.199999988079071,
+        "max": 5.700000017881393
+      }
+    },
+    {
+      "width": 375,
+      "elapsedMs": {
+        "n": 7,
+        "p50": 311.09999999403954,
+        "p95": 317.7000000178814,
+        "min": 309,
+        "max": 317.7000000178814
+      },
+      "httpMs": {
+        "n": 7,
+        "p50": 5.200000017881393,
+        "p95": 5.600000023841858,
+        "min": 4.9000000059604645,
+        "max": 5.600000023841858
+      }
+    }
+  ],
+  "raw": [
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "sample": 1,
+      "elapsedMs": 309.90000000596046,
+      "httpMs": 5.4000000059604645,
+      "domElements": 185
+    },
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "sample": 2,
+      "elapsedMs": 324.7999999821186,
+      "httpMs": 5.300000011920929,
+      "domElements": 185
+    },
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "sample": 3,
+      "elapsedMs": 310.09999999403954,
+      "httpMs": 5.700000017881393,
+      "domElements": 185
+    },
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "sample": 4,
+      "elapsedMs": 309.2999999821186,
+      "httpMs": 5.300000011920929,
+      "domElements": 185
+    },
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "sample": 5,
+      "elapsedMs": 310.09999999403954,
+      "httpMs": 5.199999988079071,
+      "domElements": 185
+    },
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "sample": 6,
+      "elapsedMs": 308.7999999821186,
+      "httpMs": 5.4000000059604645,
+      "domElements": 185
+    },
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "sample": 7,
+      "elapsedMs": 309.90000000596046,
+      "httpMs": 5.299999982118607,
+      "domElements": 185
+    },
+    {
+      "viewport": {
+        "width": 375,
+        "height": 850
+      },
+      "sample": 1,
+      "elapsedMs": 311.09999999403954,
+      "httpMs": 5.200000017881393,
+      "domElements": 75
+    },
+    {
+      "viewport": {
+        "width": 375,
+        "height": 850
+      },
+      "sample": 2,
+      "elapsedMs": 309,
+      "httpMs": 5.199999988079071,
+      "domElements": 75
+    },
+    {
+      "viewport": {
+        "width": 375,
+        "height": 850
+      },
+      "sample": 3,
+      "elapsedMs": 311.30000001192093,
+      "httpMs": 4.9000000059604645,
+      "domElements": 75
+    },
+    {
+      "viewport": {
+        "width": 375,
+        "height": 850
+      },
+      "sample": 4,
+      "elapsedMs": 311.19999998807907,
+      "httpMs": 5.600000023841858,
+      "domElements": 75
+    },
+    {
+      "viewport": {
+        "width": 375,
+        "height": 850
+      },
+      "sample": 5,
+      "elapsedMs": 310.2999999821186,
+      "httpMs": 5.5999999940395355,
+      "domElements": 75
+    },
+    {
+      "viewport": {
+        "width": 375,
+        "height": 850
+      },
+      "sample": 6,
+      "elapsedMs": 317.7000000178814,
+      "httpMs": 5.300000011920929,
+      "domElements": 75
+    },
+    {
+      "viewport": {
+        "width": 375,
+        "height": 850
+      },
+      "sample": 7,
+      "elapsedMs": 310.7000000178814,
+      "httpMs": 5.200000017881393,
+      "domElements": 75
+    }
+  ]
+}

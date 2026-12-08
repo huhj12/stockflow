@@ -30,7 +30,28 @@ const stocks = [
     sector: '이차전지',
     metadataSource: 'test-only',
   },
-];
+  {
+    code: '0139F0',
+    name: '영문코드 테스트종목',
+    market: 'KOSPI',
+    sector: '테스트 전용',
+    metadataSource: 'test-only',
+  },
+  ...Array.from({ length: 120 }, (_, i) => ({
+    code: String(900000 + i),
+    name: '페이지테스트 ' + i,
+    market: 'KOSPI',
+    sector: '테스트 전용',
+    metadataSource: 'test-only',
+  })),
+].map((stock) => ({
+  ...stock,
+  metadataUpdatedAt: '2026-11-27T10:10:00Z',
+  masterAsOf: '2026-11-27',
+  storedCandleCount: stock.code === '035420' ? 0 : 4,
+  firstTradeDate: stock.code === '035420' ? null : '2026-02-01',
+  lastTradeDate: stock.code === '035420' ? null : '2026-11-27',
+}));
 createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const send = (status, data) => {
@@ -51,13 +72,32 @@ createServer((req, res) => {
     const market = url.searchParams.get('market');
     const items = stocks.filter(
       (s) =>
-        (s.name.includes(query) || s.code.includes(query)) &&
+        (s.name.toLowerCase().includes(query.toLowerCase()) ||
+          s.code.toLowerCase().includes(query.toLowerCase())) &&
         (!market || s.market === market),
     );
-    return send(200, { items, total: items.length });
+    const limit = Number(url.searchParams.get('limit') ?? 50);
+    const after = url.searchParams.get('after') ?? '';
+    const sorted = items
+      .filter((s) => s.code > after)
+      .sort((a, b) => (a.code < b.code ? -1 : 1));
+    const page = sorted.slice(0, limit);
+    return send(200, {
+      items: page,
+      total: items.length,
+      limit,
+      nextCursor: sorted.length > limit ? page.at(-1).code : null,
+      scope: 'stored-catalog',
+      source: 'kis',
+    });
+  }
+  const exact = url.pathname.match(/^\/api\/archive\/stocks\/([0-9A-Z]{6})$/);
+  if (exact) {
+    const stock = stocks.find((s) => s.code === exact[1]);
+    return send(stock ? 200 : 404, stock ?? {});
   }
   const match = url.pathname.match(
-    /^\/api\/archive\/stocks\/(\d{6})\/(quote|candles)$/,
+    /^\/api\/archive\/stocks\/([0-9A-Z]{6})\/(quote|candles)$/,
   );
   if (!match) return send(404, {});
   const [, code, kind] = match;

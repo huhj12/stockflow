@@ -197,3 +197,15 @@ it('replays all failed removals and additions in order at the 100-stock limit', 
   expect(readArchiveLibrary(raw).favorites).toEqual(expected);
   expect(store.getState().status).toBe('ready');
 });
+
+it('retains old numeric favorites and new uppercase codes in the same v1 format', async () => {
+  const disk = memory();
+  disk.raw = JSON.stringify({ version: 1, favorites: ['005930'], recent: [] });
+  const store = createArchiveLibrary(() => disk);
+  store.getState().load();
+  await store.getState().favorite('0139F0', true);
+  await store.getState().visit('0139F0');
+  const saved = readArchiveLibrary(disk.raw);
+  expect(saved.favorites).toEqual(['005930', '0139F0']);
+  expect(saved.recent[0].code).toBe('0139F0');
+});

@@ -1,3 +1,4 @@
+import { isArchiveStockCode } from '@stockflow/shared';
 import type { Market } from '@stockflow/shared';
 import type { ArchiveDays } from './archive-period';
 export type ArchiveLocation = {
@@ -19,7 +20,7 @@ export function parseArchiveLocation(params: URLSearchParams) {
     ['', 'KOSPI', 'KOSDAQ'].includes(rawMarket) &&
     params.getAll('market').length <= 1;
   const validCode =
-    (rawCode === '' || /^[0-9]{6}$/.test(rawCode)) &&
+    (rawCode === '' || isArchiveStockCode(rawCode)) &&
     params.getAll('code').length <= 1;
   const duplicate = ['query', 'market', 'code', 'days'].some(
     (key) => params.getAll(key).length > 1,

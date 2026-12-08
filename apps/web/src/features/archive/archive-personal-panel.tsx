@@ -1,8 +1,22 @@
 'use client';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchArchiveStock } from './archive-data';
 import { FAVORITE_LIMIT, useArchiveLibrary } from './archive-library';
+const desktopQuery = '(min-width:1180px)';
+function subscribeDesktop(listener: () => void) {
+  const media = window.matchMedia(desktopQuery);
+  media.addEventListener('change', listener);
+  return () => media.removeEventListener('change', listener);
+}
+const desktopSnapshot = () => window.matchMedia(desktopQuery).matches;
+const serverSnapshot = () => false;
 function LibraryRow({
   code,
   selected,
@@ -147,6 +161,13 @@ export function ArchivePersonalPanel({
   onSelect: (code: string) => void;
   trigger: RefObject<HTMLButtonElement | null>;
 }) {
+  // CSS-only hiding kept queries alive on mobile. Mount only the visible personal surface.
+  // The server snapshot is false so SSR never touches window or starts hidden metadata queries.
+  const desktop = useSyncExternalStore(
+    subscribeDesktop,
+    desktopSnapshot,
+    serverSnapshot,
+  );
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const selecting = useRef(false);
@@ -162,7 +183,7 @@ export function ArchivePersonalPanel({
     const element = dialog.current;
     if (!element) return;
     element.showModal();
-    const media = window.matchMedia('(min-width:1180px)');
+    const media = window.matchMedia(desktopQuery);
     const resize = () => {
       if (media.matches) element.close();
     };
@@ -174,13 +195,37 @@ export function ArchivePersonalPanel({
   }, [open]);
   return (
     <>
-      <aside className="archive-personal-desktop" aria-label="개인 패널">
-        <LibraryContent selected={code} onSelect={onSelect} />
-      </aside>
+      {desktop ? (
+        <aside className="archive-personal-desktop" aria-label="개인 패널">
+          <LibraryContent selected={code} onSelect={onSelect} />
+        </aside>
+      ) : null}
       <dialog
         className="archive-personal-dialog"
         aria-label="개인 관심종목과 최근 본 종목"
         ref={dialog}
+        onKeyDown={(event) => {
+          if (event.key !== 'Tab') return;
+          // Keep keyboard cycling in the panel instead of moving into browser chrome at its edges.
+          const element = event.currentTarget;
+          const controls = Array.from(
+            element.querySelectorAll<HTMLElement>(
+              'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            ),
+          ).filter(
+            (control) =>
+              control.tabIndex >= 0 && control.getClientRects().length > 0,
+          );
+          const first = controls[0],
+            last = controls.at(-1);
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last?.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first?.focus();
+          }
+        }}
         onClose={() => {
           setOpen(false);
           if (selecting.current) {

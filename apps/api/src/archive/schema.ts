@@ -27,3 +27,20 @@ CREATE TABLE IF NOT EXISTS archive_collection_runs(
 );
 INSERT INTO archive_schema_versions(version) VALUES(1) ON CONFLICT DO NOTHING;
 `;
+
+// Compare the entire PostgreSQL 17 canonical definition: a substring could erase extra user conditions.
+// Unrecognized definitions remain in place and may require operator review before accepting new codes.
+export const schemaV2 = `
+ALTER TABLE archive_stocks ADD COLUMN IF NOT EXISTS master_as_of date;
+DO $migration$
+DECLARE original_definition text;
+BEGIN
+ SELECT pg_get_constraintdef(oid) INTO original_definition FROM pg_constraint WHERE conrelid='archive_stocks'::regclass AND conname='archive_stocks_code_check';
+ IF original_definition = 'CHECK (((code)::text ~ ''^[0-9]{6}$''::text))' THEN ALTER TABLE archive_stocks DROP CONSTRAINT archive_stocks_code_check; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='archive_stocks'::regclass AND conname='archive_stocks_code_format_v2') THEN
+  ALTER TABLE archive_stocks ADD CONSTRAINT archive_stocks_code_format_v2 CHECK(code ~ '^[0-9A-Z]{6}$') NOT VALID;
+ END IF;
+END $migration$;
+ALTER TABLE archive_stocks VALIDATE CONSTRAINT archive_stocks_code_format_v2;
+INSERT INTO archive_schema_versions(version) VALUES(2) ON CONFLICT DO NOTHING;
+`;

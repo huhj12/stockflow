@@ -1,6 +1,10 @@
-import type { Stock, StockCandle } from '@stockflow/shared';
+import type {
+  StockCandle,
+  ArchiveCatalogStock,
+  ArchiveStockPage,
+} from '@stockflow/shared';
 import { toChartCandles } from '../stocks/utils/chart-candles';
-export type ArchiveStock = Stock & { metadataSource: string };
+export type ArchiveStock = ArchiveCatalogStock;
 export type ArchiveBar = {
   date: string;
   open: number;
@@ -60,18 +64,28 @@ export async function fetchArchiveStocks(
   query: string,
   market: string,
   signal: AbortSignal,
+  after: string | null = null,
 ) {
-  return read<{ items: ArchiveStock[]; total: number }>(
-    'stocks?' + new URLSearchParams({ query, ...(market ? { market } : {}) }),
+  return read<ArchiveStockPage>(
+    'stocks?' +
+      new URLSearchParams({
+        query,
+        ...(market ? { market } : {}),
+        ...(after ? { after } : {}),
+        limit: '50',
+      }),
     signal,
   );
 }
 export async function fetchArchiveStock(code: string, signal: AbortSignal) {
-  return (
-    (await fetchArchiveStocks(code, '', signal)).items.find(
-      (stock) => stock.code === code,
-    ) ?? null
-  );
+  try {
+    const stock = await read<ArchiveStock>('stocks/' + code, signal);
+    if (stock.code !== code) throw new Error('Unexpected archive stock');
+    return stock;
+  } catch (error) {
+    if (error instanceof ArchiveApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 export async function fetchArchiveDetail(
   code: string,

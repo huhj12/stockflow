@@ -7,7 +7,8 @@ import {
   parseArchiveLocation,
   type ArchiveLocation,
 } from './archive-location';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
+import { isArchiveStockCode } from '@stockflow/shared';
 import { StockChart } from '../stocks/components/stock-chart';
 import {
   ArchiveApiError,
@@ -25,13 +26,21 @@ import {
 import { ArchivePersonalPanel } from './archive-personal-panel';
 import './archive.css';
 const number = new Intl.NumberFormat('ko-KR');
-function Retry({ error, retry }: { error: Error; retry: () => void }) {
+function Retry({
+  error,
+  retry,
+  message = '저장 데이터를 불러오지 못했습니다.',
+}: {
+  error: Error;
+  retry: () => void;
+  message?: string;
+}) {
   return (
     <div role="alert">
       <p>
         {error instanceof ArchiveApiError && error.status === 401
           ? '인증이 만료되었습니다. 페이지를 새로고침해 다시 로그인해 주세요.'
-          : '저장 데이터를 불러오지 못했습니다.'}
+          : message}
       </p>
       <button onClick={retry}>다시 시도</button>
     </div>
@@ -70,6 +79,19 @@ function ArchiveDetail({
         {stock.market} · {stock.code} · {stock.sector}
       </p>
       <h2>{stock.name}</h2>
+      <details>
+        <summary>종목 메타데이터·저장 범위</summary>
+        <p>
+          출처: {stock.metadataSource} · 마스터 기준일:{' '}
+          {stock.masterAsOf ?? '미확인'}
+        </p>
+        <p>DB 메타데이터 갱신: {stock.metadataUpdatedAt ?? '미확인'}</p>
+        <p>
+          저장 일봉 전체 {stock.storedCandleCount ?? 0}개 ·{' '}
+          {stock.firstTradeDate ?? '없음'} ~ {stock.lastTradeDate ?? '없음'}
+        </p>
+        <p>이 정보만으로 거래정지·상장폐지 여부를 판정하지 않습니다.</p>
+      </details>
       <button
         aria-pressed={favorites.includes(stock.code)}
         disabled={
@@ -213,13 +235,24 @@ function ArchiveFilters({
   query: string;
   market: ArchiveLocation['market'];
 }) {
-  const [draft, setDraft] = useState({ query, market, input: query });
+  const [draft, setDraft] = useState({
+    query,
+    market,
+    input: query,
+    commit: null as { query: string; market: ArchiveLocation['market'] } | null,
+  });
   // Synchronize external navigation during render without remounting the focused input.
   if (draft.query !== query || draft.market !== market)
     setDraft({
       query,
       market,
-      input: draft.input.trim() === query ? draft.input : query,
+      // A delayed acknowledgment of our own search must not erase a newer keystroke.
+      input:
+        (draft.commit?.query === query && draft.commit.market === market) ||
+        draft.input.trim() === query
+          ? draft.input
+          : query,
+      commit: null,
     });
   const input = draft.input;
   const pendingSearch = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -233,6 +266,7 @@ function ArchiveFilters({
         query: state.query,
         market: state.market,
         input: state.query,
+        commit: null,
       });
     }
     window.addEventListener('popstate', restore);
@@ -240,10 +274,16 @@ function ArchiveFilters({
   }, []);
   useEffect(() => {
     if (input.trim() === query) return;
-    const timer = setTimeout(
-      () => navigate({ query: input.trim() }, true),
-      275,
-    );
+    const timer = setTimeout(() => {
+      const current = parseArchiveLocation(
+        new URLSearchParams(window.location.search),
+      );
+      setDraft((draft) => ({
+        ...draft,
+        commit: { query: input.trim(), market: current.market },
+      }));
+      navigate({ query: input.trim() }, true);
+    }, 275);
     pendingSearch.current = timer;
     return () => {
       clearTimeout(timer);
@@ -259,7 +299,7 @@ function ArchiveFilters({
           maxLength={100}
           value={input}
           onChange={(event) =>
-            setDraft({ query, market, input: event.target.value })
+            setDraft((draft) => ({ ...draft, input: event.target.value }))
           }
         />
       </label>
@@ -267,12 +307,14 @@ function ArchiveFilters({
         시장
         <select
           value={market}
-          onChange={(event) =>
-            navigate({
-              market: event.target.value as ArchiveLocation['market'],
-              query: input.trim(),
-            })
-          }
+          onChange={(event) => {
+            const nextMarket = event.target.value as ArchiveLocation['market'];
+            setDraft((draft) => ({
+              ...draft,
+              commit: { query: input.trim(), market: nextMarket },
+            }));
+            navigate({ market: nextMarket, query: input.trim() });
+          }}
         >
           <option value="">전체</option>
           <option>KOSPI</option>
@@ -337,12 +379,17 @@ function ArchiveWorkspace({
   if (panel.code !== code) setPanel({ code, pane: code ? 'detail' : 'list' });
   const pane = panel.pane;
   const previousCode = useRef(code);
-  const stocks = useQuery({
-    queryKey: ['private-archive', 'stocks', query, market],
-    queryFn: ({ signal }) => fetchArchiveStocks(query, market, signal),
+  const stocks = useInfiniteQuery({
+    queryKey: ['private-archive', 'stock-pages', query, market],
+    initialPageParam: null as string | null,
+    queryFn: ({ signal, pageParam }) =>
+      fetchArchiveStocks(query, market, signal, pageParam),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
     retry: false,
     gcTime: 0,
   });
+  const catalogItems = stocks.data?.pages.flatMap((page) => page.items) ?? [];
+  const catalogTotal = stocks.data?.pages[0].total ?? 0;
   useEffect(() => {
     const hadSelection = previousCode.current;
     previousCode.current = code;
@@ -357,7 +404,7 @@ function ArchiveWorkspace({
         : document.querySelector<HTMLInputElement>('#archive-list input');
     target?.focus();
   }, [code, pane]);
-  const matched = stocks.data?.items.find((stock) => stock.code === code);
+  const matched = catalogItems.find((stock) => stock.code === code);
   return (
     <main className="archive-workspace">
       <header>
@@ -419,22 +466,23 @@ function ArchiveWorkspace({
           aria-label="저장 종목 검색"
         >
           <h2>종목 탐색</h2>
+          <p>DB 등록 종목 · 거래소 전체 상장 목록이 아닙니다.</p>
           <ArchiveFilters query={query} market={market} />
           {stocks.isPending ? (
             <p role="status">저장 종목을 불러오는 중입니다.</p>
-          ) : stocks.isError ? (
+          ) : stocks.isError && !stocks.data ? (
             <Retry error={stocks.error} retry={() => void stocks.refetch()} />
           ) : (
             <>
-              <p role="status">검색 결과 {stocks.data.total}개</p>
-              {!stocks.data.items.length ? (
+              <p role="status">검색 결과 {catalogTotal}개</p>
+              {!catalogItems.length ? (
                 <p>검색 결과가 없습니다.</p>
               ) : (
                 <ul className="archive-stock-list">
-                  {stocks.data.items.map((stock) => (
+                  {catalogItems.map((stock) => (
                     <li key={stock.code}>
                       <button
-                        disabled={!/^[0-9]{6}$/.test(stock.code)}
+                        disabled={!isArchiveStockCode(stock.code)}
                         aria-pressed={code === stock.code}
                         onClick={() => {
                           navigate({ code: stock.code });
@@ -444,7 +492,11 @@ function ArchiveWorkspace({
                         <strong>{stock.name}</strong>
                         <span>
                           {stock.code} · {stock.market}
-                          {!/^[0-9]{6}$/.test(stock.code)
+                          <br />
+                          {stock.lastTradeDate
+                            ? '최신 저장 ' + stock.lastTradeDate
+                            : '저장 일봉 없음'}
+                          {!isArchiveStockCode(stock.code)
                             ? ' · 조회 준비 중'
                             : ''}
                         </span>
@@ -453,6 +505,31 @@ function ArchiveWorkspace({
                   ))}
                 </ul>
               )}
+              <p>
+                불러온 종목 {catalogItems.length}개 / 검색 결과 {catalogTotal}개
+              </p>
+              {stocks.isRefetchError ? (
+                <Retry
+                  error={stocks.error}
+                  retry={() => void stocks.refetch()}
+                  message="목록을 새로 불러오지 못했습니다. 현재 목록은 이전 조회 결과입니다."
+                />
+              ) : null}
+              {stocks.isFetchNextPageError ? (
+                <p role="alert">
+                  다음 종목 목록을 불러오지 못했습니다. 현재 목록은 유지됩니다.
+                </p>
+              ) : null}
+              {stocks.hasNextPage ? (
+                <button
+                  disabled={stocks.isFetchingNextPage}
+                  onClick={() => void stocks.fetchNextPage()}
+                >
+                  {stocks.isFetchingNextPage
+                    ? '종목 불러오는 중'
+                    : '종목 더 불러오기'}
+                </button>
+              ) : null}
             </>
           )}
         </section>
