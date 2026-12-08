@@ -44,8 +44,9 @@ services:
       retries: 20
   private-api:
     image: ${STOCKFLOW_API_IMAGE:?Set immutable API image}
-    env_file: ${STOCKFLOW_PRIVATE_API_ENV:?Set protected server env file}
     environment:
+      DATABASE_URL: postgresql://stockflow:${POSTGRES_PASSWORD:?Use existing protected configuration}@db:5432/stockflow_archive
+      PRIVATE_API_PASSWORD: ${PRIVATE_API_PASSWORD:?Use existing protected configuration}
       ENABLE_PRIVATE_ARCHIVE: '1'
       API_HOST: 0.0.0.0
       PORT: '4000'

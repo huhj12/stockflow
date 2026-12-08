@@ -112,12 +112,12 @@ jobs:
           STOCKFLOW_API_IMAGE: stockflow-api:fixture
           STOCKFLOW_PUBLIC_WEB_IMAGE: stockflow-web:fixture
           STOCKFLOW_PRIVATE_WEB_IMAGE: stockflow-private-web:fixture
-          STOCKFLOW_PRIVATE_API_ENV: ${{ runner.temp }}/stockflow-private-fixture.env
+          STOCKFLOW_PROTECTED_ENV: ${{ runner.temp }}/stockflow-private-fixture.env
         run: |
           node <<'NODE'
-          require('node:fs').writeFileSync(process.env.STOCKFLOW_PRIVATE_API_ENV, ['DATABASE_URL=postgresql://fixture:fixture-only@db/stockflow_archive_test', 'PRIVATE_API_PASSWORD=fixture-runtime-config-only'].join('\n'), {mode:0o600})
+          require('node:fs').writeFileSync(process.env.STOCKFLOW_PROTECTED_ENV, ['POSTGRES_PASSWORD=fixture-only', 'PRIVATE_API_PASSWORD=fixture-runtime-config-only'].join('\n'), {mode:0o600})
           NODE
-          docker compose -f compose.production.yaml config --quiet
+          docker compose --env-file "$STOCKFLOW_PROTECTED_ENV" -f compose.production.yaml config --quiet
       - name: Build and start production containers
         run: docker compose up --build --detach --wait --wait-timeout 180
       - name: Verify web, REST and WebSocket

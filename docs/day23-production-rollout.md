@@ -12,7 +12,7 @@
 
 ## 재현 가능한 런타임
 
-compose.production.yaml은 기존 DB를 만들거나 제거하지 않는 Linux/WSL host 운영 구성이다. 신규 이미지 이름은 필수 외부 변수로 받는다. private-api의 보호된 env_file에는 기존 DATABASE_URL·PRIVATE_API_PASSWORD만 사용하며 KIS 키를 넣지 않는다. 공개 API/웹은 DB·개인 인증 설정을 받지 않는다. config 출력에 비밀값이 포함될 수 있으므로 검증은 항상 config --quiet만 사용한다.
+compose.production.yaml은 기존 DB를 만들거나 제거하지 않는 Linux/WSL host 운영 구성이다. 신규 이미지 이름은 필수 외부 변수로 받는다. 기존 /etc/stockflow/archive.env를 Compose --env-file로 직접 참조해 private-api에 필요한 DB/개인 API 설정만 전달한다. 비밀번호를 새 릴리스 파일로 복제하지 않으며, KIS 키는 private-api에 전달하지 않는다. 현재 기존 API의 DB 역할 stockflow를 확인하고 같은 역할을 유지한다. 공개 API/웹은 DB·개인 인증 설정을 받지 않는다. config 출력에 비밀값이 포함될 수 있으므로 검증은 항상 config --quiet만 사용한다.
 
 | 경로          | 후보 내부 주소               | 접근/용도                                   |
 | ------------- | ---------------------------- | ------------------------------------------- |
@@ -29,7 +29,7 @@ compose.production.yaml은 기존 DB를 만들거나 제거하지 않는 Linux/W
 
 1. 명시적 승인에 따라 의존 PR을 dev로 순서대로 통합하고, 보안 보완과 통합 main CI/자동 리뷰를 확인한다.
 2. 승인된 Git 커밋만 git archive로 추출한다. 작업 트리의 .env·미추적 AGENTS.md·운영 파일을 Docker build context에 섞지 않는다. Git 커밋/트리·이미지 revision label/ID를 기록한다. 보안 경고가 발견된 이전 후보 이미지는 전환에 사용하지 않는다.
-3. 새 /opt/stockflow-releases/<commit>/ 아래에 root700 디렉터리, root600 환경 파일과 이전 프록시/collector 이미지 설정 사본을 준비한다. API 런타임의 기존 DB 역할/인증은 유지하며 마이그레이션용 소유자 설정은 별도 파일로 제한한다. 환경 값은 출력하지 않는다.
+3. 새 /opt/stockflow-releases/<commit>/ 아래에 root700 디렉터리, 비밀값 없는 root600 이미지 설정과 이전 프록시/collector 이미지 설정 사본을 준비한다. API와 마이그레이션은 기존 보호 설정 파일을 직접 참조하며 DB 역할/인증을 유지한다. 환경 값은 출력하지 않는다.
 4. 기존 DAY 16 백업 스크립트로 운영 snapshot·checksum·일회용 새 DB 복원/manifest를 확인한다. 원본 DB에 복원하지 않는다.
 5. 후보 API 이미지의 check를 먼저 실행한다. 알려진 v1→v2만 승인 범위에서 migrate하고, 재검사한다. 마스터 사용자 제약을 삭제해 맞추지 않는다. 전후 종목의 기존 필드·일봉·사용자 확장 테이블 지문/건수로 보존 여부를 확인한다.
 6. compose.production.yaml로 후보 네 개 서비스를 기존과 다른 포트에 기동한다. 운영 개인 env 파일을 바탕으로 npm run smoke:private를 실행해 인증·저장 종가 계약·차트·기간 변경을 읽기 전용으로 확인한다. 이 스크립트는 응답값/화면/StorageState를 저장하지 않는다. 기존 리허설도 같은 검증 함수를 합성 환경에서 실행한다.
