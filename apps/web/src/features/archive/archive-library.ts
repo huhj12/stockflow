@@ -1,4 +1,5 @@
 'use client';
+import { isArchiveStockCode } from '@stockflow/shared';
 import { create } from 'zustand';
 import { useEffect } from 'react';
 export const ARCHIVE_LIBRARY_KEY = 'stockflow.archive.library.v1';
@@ -19,8 +20,7 @@ class LibraryFormatError extends Error {
   }
 }
 const empty = (): Library => ({ version: 1, favorites: [], recent: [] });
-const code = (v: unknown): v is string =>
-  typeof v === 'string' && /^[0-9]{6}$/.test(v);
+const code = (v: unknown): v is string => isArchiveStockCode(v);
 export function readArchiveLibrary(raw: string | null): Library {
   if (raw === null) return empty();
   let value;

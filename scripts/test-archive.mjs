@@ -19,6 +19,11 @@ const {
   ArchiveRepository,
   collectionLock,
 } = require('../apps/api/dist/archive/archive.repository.js');
+const { schemaV1, schemaV2 } = require('../apps/api/dist/archive/schema.js');
+const {
+  importMaster,
+  parseMaster,
+} = require('../apps/api/dist/archive/master.js');
 const { collectDaily } = require('../apps/api/dist/archive/collector.js');
 process.env.ENABLE_PRIVATE_ARCHIVE = '1';
 const { AppModule } = require('../apps/api/dist/app.module.js');
@@ -46,6 +51,16 @@ const from = '2026-11-23',
   to = '2026-11-25';
 try {
   await admin.query('CREATE SCHEMA "' + schema + '"');
+  await repo.pool.query(schemaV1);
+  await repo.pool.query(
+    "ALTER TABLE archive_stocks ADD CONSTRAINT custom_name_check CHECK(length(name)>0 AND name<>'TEST_FAIL')",
+  );
+  const legacy = await repo.pool.connect();
+  try {
+    await repo.seed(stocks, legacy);
+  } finally {
+    legacy.release();
+  }
   await repo.migrate();
   await repo.migrate();
   assert.equal(
@@ -124,6 +139,138 @@ try {
     client.release();
   }
   assert.equal((await repo.latest('005930', 'fixture')).close, 120);
+
+  // V1 -> V2 is additive and repeatable; unrelated constraints and candles survive.
+  assert.deepEqual(
+    (
+      await repo.pool.query(
+        'SELECT version FROM archive_schema_versions ORDER BY version',
+      )
+    ).rows.map((r) => r.version),
+    [1, 2],
+  );
+  assert.equal(
+    (
+      await repo.pool.query(
+        "SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid='archive_stocks'::regclass AND conname='custom_name_check'",
+      )
+    ).rows[0].n,
+    1,
+  );
+  // Keep an original constraint that was already widened before this migration.
+  await repo.pool.query(
+    "ALTER TABLE archive_stocks ADD CONSTRAINT archive_stocks_code_check CHECK(code ~ '^[0-9A-Z]{6}$')",
+  );
+  await repo.migrate();
+  assert.equal(
+    (
+      await repo.pool.query(
+        "SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid='archive_stocks'::regclass AND conname='archive_stocks_code_check'",
+      )
+    ).rows[0].n,
+    1,
+  );
+  const alpha = {
+    code: '0139F0',
+    name: '영문 테스트',
+    market: 'KOSPI',
+    sector: '테스트',
+  };
+  const batch = parseMaster({
+    source: 'kis-master',
+    asOf: '2026-11-27',
+    items: [alpha, { ...stocks[0], name: '갱신 테스트' }],
+  });
+  assert.equal((await importMaster(repo, batch)).applied, 0);
+  assert.equal(await repo.stock(alpha.code), null);
+  assert.equal((await importMaster(repo, batch, true)).applied, 2);
+  assert.equal((await importMaster(repo, batch, true)).unchanged, 2);
+  assert.equal(
+    (await importMaster(repo, { ...batch, asOf: '2026-11-26' }, true)).older,
+    2,
+  );
+  await repo.pool.query(
+    "UPDATE archive_stocks SET metadata_source='kis-master' WHERE code='000660'",
+  );
+  assert.equal(
+    (
+      await importMaster(
+        repo,
+        { ...batch, items: [{ ...stocks[1], name: '덮어쓰면 안됨' }] },
+        true,
+      )
+    ).protected,
+    1,
+  );
+  assert.equal((await repo.stock('000660')).name, 'SK하이닉스');
+  const invalidBatch = {
+    ...batch,
+    items: [
+      { ...alpha, code: '0140F0' },
+      { ...alpha, code: '0141F0', name: 'TEST_FAIL' },
+    ],
+  };
+  await assert.rejects(importMaster(repo, invalidBatch, true));
+  assert.equal(await repo.stock('0140F0'), null);
+  await assert.rejects(
+    repo.pool.query(
+      "INSERT INTO archive_stocks(code,name,market,sector) VALUES('0139f0','bad','KOSPI','test')",
+    ),
+  );
+  const alphaClient = await repo.pool.connect();
+  try {
+    await repo.writeBars(alphaClient, alpha.code, [bar()], 'fixture');
+  } finally {
+    alphaClient.release();
+  }
+  assert.equal((await repo.stock(alpha.code, 'fixture')).storedCandleCount, 1);
+  assert.equal((await repo.stock(alpha.code, 'kis')).storedCandleCount, 0);
+  assert.equal((await repo.stock('005930', 'fixture')).storedCandleCount, 1);
+  await repo.pool.query(
+    "INSERT INTO archive_stocks(code,name,market,sector) SELECT (800000+n)::text,'페이지 테스트 '||n,'KOSPI','테스트' FROM generate_series(0,519) n",
+  );
+  const seen = [];
+  let cursor;
+  do {
+    const page = await repo.stocks('', undefined, 100, cursor, 'fixture');
+    assert.equal(page.total, 523);
+    seen.push(...page.items.map((s) => s.code));
+    cursor = page.nextCursor;
+  } while (cursor);
+  assert.equal(seen.length, 523);
+  assert.equal(new Set(seen).size, 523);
+  assert.deepEqual(seen, [...seen].sort());
+  const endPage = await repo.stocks('', undefined, 100, '999999');
+  assert.equal(endPage.total, 523);
+  assert.deepEqual(endPage.items, []);
+  assert.equal(endPage.nextCursor, null);
+  assert.equal((await repo.stocks('0139f0')).items[0].code, '0139F0');
+  assert.equal((await repo.stocks('페이지', 'KOSDAQ')).total, 0);
+
+  // Regression: a composite constraint with the original name must never lose custom conditions.
+  const custom = await repo.pool.connect();
+  try {
+    await custom.query('BEGIN');
+    await custom.query('CREATE SCHEMA "' + schema + '_custom"');
+    await custom.query('SET LOCAL search_path TO "' + schema + '_custom"');
+    await custom.query(schemaV1);
+    await custom.query(
+      "ALTER TABLE archive_stocks DROP CONSTRAINT archive_stocks_code_check, ADD CONSTRAINT archive_stocks_code_check CHECK(code ~ '^[0-9]{6}$' AND code <> '000000')",
+    );
+    await custom.query(schemaV2);
+    const retained = await custom.query(
+      "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='archive_stocks'::regclass AND conname='archive_stocks_code_check'",
+    );
+    assert.ok(retained.rows[0]?.definition.includes('000000'));
+    await assert.rejects(
+      custom.query(
+        "INSERT INTO archive_stocks(code,name,market,sector) VALUES('000000','test','KOSPI','test')",
+      ),
+    );
+  } finally {
+    await custom.query('ROLLBACK');
+    custom.release();
+  }
   app = await NestFactory.create(AppModule, { logger: false });
   app.setGlobalPrefix('api');
   setupPrivateSwagger(app);
@@ -181,12 +328,50 @@ try {
   );
   for (const path of [
     '/api/archive/stocks?market=BAD',
+    '/api/archive/stocks?limit=0',
+    '/api/archive/stocks?limit=101',
+    '/api/archive/stocks?limit=01',
+    '/api/archive/stocks?limit=5&limit=6',
+    '/api/archive/stocks?after=0139f0',
+    '/api/archive/stocks?source=bad',
+    '/api/archive/stocks/0139f0',
     '/api/archive/stocks?query=x&query=y',
     '/api/archive/stocks/5930/quote',
     '/api/archive/stocks/005930/candles?to=2026-02-30',
     '/api/archive/stocks/005930/candles?source=bad',
   ])
     assert.equal((await fetch(base + path, { headers })).status, 400);
+  assert.equal(
+    (await fetch(base + '/api/archive/stocks/0139F0', { headers })).status,
+    200,
+  );
+  assert.equal(
+    (await fetch(base + '/api/archive/stocks/999999', { headers })).status,
+    404,
+  );
+  assert.equal(
+    (
+      await fetch(base + '/api/archive/stocks/0139F0/quote?source=fixture', {
+        headers,
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await (
+        await fetch(
+          base +
+            '/api/archive/stocks/0139F0/candles?source=fixture&from=' +
+            from +
+            '&to=' +
+            to,
+          { headers },
+        )
+      ).json()
+    ).total,
+    1,
+  );
   const spec = await (await fetch(base + '/api/docs-json', { headers })).json();
   assert.ok(spec.paths['/api/archive/stocks/{code}/candles']);
   assert.equal(spec.paths['/api/stocks'], undefined);

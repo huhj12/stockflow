@@ -52,3 +52,14 @@ describe('workspace URL contract', () => {
     expect(href).not.toContain('password');
   });
 });
+
+it('restores uppercase alphanumeric selected codes without numeric conversion', () => {
+  const url = new URL(
+    archiveHref({ query: '', market: '', code: '0139F0' }),
+    'http://localhost',
+  );
+  expect(parseArchiveLocation(url.searchParams).code).toBe('0139F0');
+  expect(parseArchiveLocation(new URLSearchParams('code=0139f0')).invalid).toBe(
+    true,
+  );
+});

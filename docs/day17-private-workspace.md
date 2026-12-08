@@ -1,5 +1,7 @@
 # DAY 17 개인용 저장 일봉 화면
 
+> 현재 코드·페이지·메타데이터 계약은 [DAY 20](day20-catalog.md)을 따른다. 아래는 해당 DAY 시점의 기록이다.
+
 ## 동작
 
 /archive는 기존 개인용 NestJS /api/archive의 저장 종목·일봉·최신 종가를 읽는다. 목록 검색(275ms debounce)·시장 필터·선택·차트와 거래량·일봉 표·로딩·빈 결과·오류 재시도를 제공한다. TradingView Lightweight Charts와 기존 QueryProvider를 재사용한다. 기본 Mock 검색·WebSocket·포트폴리오는 변경하지 않는다.

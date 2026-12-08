@@ -113,7 +113,7 @@ ENABLE_PRIVATE_ARCHIVE=1에서만 별도 PostgreSQL 기반 /api/archive 및 /api
 
 ## DAY 17 개인용 저장 일봉 UI
 
-ENABLE_PRIVATE_ARCHIVE_UI=1 및 서버 전용 PRIVATE_ARCHIVE_API_URL 설정 시 /archive를 제공한다. 기존 개인 API Basic 인증을 페이지와 읽기 전용 데이터 경로에 적용하고 공개 기본값은 404다. 최신 저장 종가·거래일·수집 시각·KIS/KRX/원주가를 표시하며 Mock·실시간과 섞지 않는다. 기존 차트·QueryProvider를 재사용한다. 최근 90일 일봉과 표, 검색·시장 필터·선택·반응형·실패 재시도를 제공한다. 기존 영문 포함 DB 코드는 숫자 6자리 상세 계약이 확장되기 전까지 조회 준비 중으로 표시한다. 상세 실행·검증 계약은 [DAY 17](day17-private-workspace.md), 제품 방향과 미구현 후속 범위는 [WTS 기획](wts-product-plan.md)을 따른다. DAY 16 운영 백업 PR #28은 이 브랜치 시작 시 미병합이며 해당 기능을 제거하거나 자동 병합하지 않는다.
+ENABLE_PRIVATE_ARCHIVE_UI=1 및 서버 전용 PRIVATE_ARCHIVE_API_URL 설정 시 /archive를 제공한다. 기존 개인 API Basic 인증을 페이지와 읽기 전용 데이터 경로에 적용하고 공개 기본값은 404다. 최신 저장 종가·거래일·수집 시각·KIS/KRX/원주가를 표시하며 Mock·실시간과 섞지 않는다. 기존 차트·QueryProvider를 재사용한다. 최근 90일 일봉과 표, 검색·시장 필터·선택·반응형·실패 재시도를 제공한다. 개인 영문 포함 코드는 DAY 20의 대문자 영문·숫자 6자리 계약으로 조회한다. 상세 실행·검증 계약은 [DAY 17](day17-private-workspace.md), 제품 방향과 미구현 후속 범위는 [WTS 기획](wts-product-plan.md)을 따른다. DAY 16 운영 백업 PR #28은 이 브랜치 시작 시 미병합이며 해당 기능을 제거하거나 자동 병합하지 않는다.
 
 ## DAY 18 공통 WTS 탐색
 
@@ -122,3 +122,7 @@ ENABLE_PRIVATE_ARCHIVE_UI=1 및 서버 전용 PRIVATE_ARCHIVE_API_URL 설정 시
 ## DAY 19 개인 목록과 일봉 기간
 
 개인 /archive는 독립된 Zustand 저장소에 관심종목 100개·최근 본 20개를 코드·시각만 저장한다. Web Locks·storage 동기화·실패 의도 재시도·손상/미래 버전 보존을 제공한다. days=30/90/365(기본90)와 명시적 from/to로 기존 인증 일봉 API를 조회한다. 기간 키·취소 signal로 이전 응답과 구분하고 빈 구간·저장 일봉 없음·수집 누락의 불확실성을 안내한다. 3열 개인 패널과 좁은 화면의 dialog·포커스 복귀를 제공한다. [DAY 19 계약](day19-personal-panel.md)을 따른다. 공개 Mock·운영 데이터·기존 API 계약은 유지한다.
+
+## DAY 20 개인 카탈로그 계약
+
+개인 API 목록은 limit(기본50, 1~100)·after 코드 커서와 source(기본kis)를 지원한다. total은 전체 검색 건수이며 nextCursor=null은 마지막 페이지다. 목록은 DB 등록 범위이며 시장 전체가 아니다. GET /api/archive/stocks/:code는 정확한 종목 메타데이터·저장 범위를 반환하며 미등록 404다. 개인 코드 형식은 ^[0-9A-Z]{6}$, 공개 Mock 숫자6자리 규칙은 유지한다. 각 종목에 출처·마스터 기준일·DB 갱신시각·출처별 전체 저장 일봉 개수/날짜를 제공한다. 목록 부재·일봉 부재와 거래상태를 혼동하지 않는다. 마이그레이션·검증 파일 반영·수집 범위 및 한계는 [DAY 20 계약](day20-catalog.md)을 따른다.
