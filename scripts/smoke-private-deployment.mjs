@@ -27,6 +27,40 @@ function localOrigin(value) {
   );
   return url.origin;
 }
+export async function findStoredArchiveStock(read) {
+  let after = '';
+  const visited = new Set();
+  for (;;) {
+    const catalog = await read(
+      '/archive/data/stocks?limit=100' + (after ? '&after=' + after : ''),
+    );
+    ensure(
+      catalog &&
+        catalog.scope === 'stored-catalog' &&
+        catalog.source === 'kis' &&
+        Array.isArray(catalog.items),
+      'catalog contract',
+    );
+    const collected = (stock) =>
+      isArchiveStockCode(stock.code) &&
+      Number.isInteger(stock.storedCandleCount) &&
+      stock.storedCandleCount > 0;
+    const stock =
+      catalog.items.find((s) => s.code === '005930' && collected(s)) ??
+      catalog.items.find(collected);
+    if (stock) return stock;
+    if (catalog.nextCursor === null) {
+      ensure(false, 'stored stock available');
+    }
+    const next = catalog.nextCursor;
+    ensure(
+      isArchiveStockCode(next) && next > after && !visited.has(next),
+      'catalog cursor',
+    );
+    visited.add(next);
+    after = next;
+  }
+}
 export async function verifyPrivateDeployment({ origin, password, now }) {
   const base = localOrigin(origin);
   ensure(typeof password === 'string' && password.length >= 24, 'credentials');
@@ -51,17 +85,7 @@ export async function verifyPrivateDeployment({ origin, password, now }) {
     });
     ensure(r.status === 401, 'anonymous access');
   }
-  const catalog = await read('/archive/data/stocks?limit=100');
-  ensure(
-    catalog.scope === 'stored-catalog' &&
-      catalog.source === 'kis' &&
-      Array.isArray(catalog.items),
-    'catalog contract',
-  );
-  const stock =
-    catalog.items.find((s) => s.code === '005930' && s.storedCandleCount > 0) ??
-    catalog.items.find((s) => s.storedCandleCount > 0);
-  ensure(stock && isArchiveStockCode(stock.code), 'stored stock available');
+  const stock = await findStoredArchiveStock(read);
   const quote = await read('/archive/data/stocks/' + stock.code + '/quote');
   ensure(
     quote.kind === 'daily-close' &&
