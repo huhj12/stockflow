@@ -8,6 +8,7 @@ import { createServer } from 'node:net';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect } from '@playwright/test';
+import { verifyPrivateDeployment } from './smoke-private-deployment.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 // Remove only this command's previous report: a failed rerun must never leave a stale PASS.
 await rm(
@@ -275,6 +276,11 @@ try {
     },
   );
   await ready(web, origin);
+  await verifyPrivateDeployment({
+    origin,
+    password,
+    now: new Date('2026-12-08T00:00:00Z'),
+  });
   browser = await chromium.launch();
   const anonymous = await browser.newContext();
   try {

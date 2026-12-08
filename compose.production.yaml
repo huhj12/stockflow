@@ -1,0 +1,96 @@
+# Linux/WSL host runtime. Images are immutable release tags; the existing DB is external.
+services:
+  public-api:
+    image: ${STOCKFLOW_API_IMAGE:?Set immutable API image}
+    network_mode: host
+    environment:
+      API_HOST: 127.0.0.1
+      PORT: '24000'
+      WEB_ORIGIN: http://localhost
+    restart: unless-stopped
+    init: true
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:24000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  public-web:
+    image: ${STOCKFLOW_PUBLIC_WEB_IMAGE:?Set immutable public web image}
+    network_mode: host
+    environment:
+      HOSTNAME: 127.0.0.1
+      PORT: '23000'
+    restart: unless-stopped
+    init: true
+    depends_on:
+      public-api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:23000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  private-api:
+    image: ${STOCKFLOW_API_IMAGE:?Set immutable API image}
+    env_file: ${STOCKFLOW_PRIVATE_API_ENV:?Set protected server env file}
+    environment:
+      ENABLE_PRIVATE_ARCHIVE: '1'
+      API_HOST: 0.0.0.0
+      PORT: '4000'
+      WEB_ORIGIN: http://localhost:4500
+    ports:
+      - '127.0.0.1:14400:4000'
+    networks: [archive]
+    restart: unless-stopped
+    init: true
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  private-web:
+    image: ${STOCKFLOW_PRIVATE_WEB_IMAGE:?Set immutable private web image}
+    network_mode: host
+    environment:
+      HOSTNAME: 127.0.0.1
+      PORT: '13400'
+      ENABLE_PRIVATE_ARCHIVE_UI: '1'
+      PRIVATE_ARCHIVE_API_URL: http://127.0.0.1:14400/api/archive
+    restart: unless-stopped
+    init: true
+    depends_on:
+      private-api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:13400').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+networks:
+  archive:
+    external: true
+    name: stockflow-archive_default

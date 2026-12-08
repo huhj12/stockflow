@@ -170,3 +170,7 @@ DAY 15 개인 서버에서 삼성전자 실제 KIS 일봉 60개 저장·중복 �
 ## DAY 22 릴리스 후보 점검
 
 서버 전용 CLI check로 지원 스키마의 최소 조건을 읽기 전용으로 검사한다. npm run test:release:archive는 별도 테스트 PostgreSQL부터 실제 Nest·Next·브라우저까지 영문 코드·차트·저장·API 재시작/재시도를 검증하며 KIS를 호출하지 않는다. 실행 조건·CI 증빙·의존 PR·전환과 복구 순서는 [DAY 22](docs/day22-release-check.md)를 따른다. 운영 환경에는 아직 반영하지 않았다.
+
+## DAY 23 운영 전환
+
+공개/개인 런타임·프록시를 분리하고 보안 패치와 읽기 전용 운영 smoke를 제공한다. compose.production.yaml과 [운영 전환 계약](docs/day23-production-rollout.md)을 따른다. 실제 반영 여부는 해당 릴리스 실행 증빙·완료 보고를 기준으로 확인한다.
