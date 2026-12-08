@@ -26,13 +26,21 @@ import {
 import { ArchivePersonalPanel } from './archive-personal-panel';
 import './archive.css';
 const number = new Intl.NumberFormat('ko-KR');
-function Retry({ error, retry }: { error: Error; retry: () => void }) {
+function Retry({
+  error,
+  retry,
+  message = '저장 데이터를 불러오지 못했습니다.',
+}: {
+  error: Error;
+  retry: () => void;
+  message?: string;
+}) {
   return (
     <div role="alert">
       <p>
         {error instanceof ArchiveApiError && error.status === 401
           ? '인증이 만료되었습니다. 페이지를 새로고침해 다시 로그인해 주세요.'
-          : '저장 데이터를 불러오지 못했습니다.'}
+          : message}
       </p>
       <button onClick={retry}>다시 시도</button>
     </div>
@@ -500,6 +508,13 @@ function ArchiveWorkspace({
               <p>
                 불러온 종목 {catalogItems.length}개 / 검색 결과 {catalogTotal}개
               </p>
+              {stocks.isRefetchError ? (
+                <Retry
+                  error={stocks.error}
+                  retry={() => void stocks.refetch()}
+                  message="목록을 새로 불러오지 못했습니다. 현재 목록은 이전 조회 결과입니다."
+                />
+              ) : null}
               {stocks.isFetchNextPageError ? (
                 <p role="alert">
                   다음 종목 목록을 불러오지 못했습니다. 현재 목록은 유지됩니다.
