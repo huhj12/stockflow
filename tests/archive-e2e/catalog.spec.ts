@@ -181,3 +181,44 @@ test('keeps a newer draft when the preceding search URL acknowledgment arrives l
       .getByRole('button', { name: /SK하이닉스/ }),
   ).toBeVisible();
 });
+
+test('keeps a fully loaded catalog visible when background refetch fails and recovers', async ({
+  page,
+}) => {
+  let fail = false;
+  await page.route('**/archive/data/stocks?*', (route) =>
+    fail
+      ? route.fulfill({ status: 502, json: { message: 'test-only' } })
+      : route.continue(),
+  );
+  await page.goto('/archive');
+  const list = page.getByRole('region', { name: '저장 종목 검색' });
+  await list.getByRole('button', { name: '종목 더 불러오기' }).click();
+  await expect(list.getByRole('listitem')).toHaveCount(100);
+  await list.getByRole('button', { name: '종목 더 불러오기' }).click();
+  await expect(list.getByRole('listitem')).toHaveCount(125);
+  fail = true;
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'hidden',
+    });
+    window.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+    window.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(list.getByRole('alert')).toContainText(
+    '목록을 새로 불러오지 못했습니다.',
+  );
+  await expect(list.getByRole('listitem')).toHaveCount(125);
+  await expect(
+    list.getByRole('button', { name: '종목 더 불러오기' }),
+  ).toHaveCount(0);
+  fail = false;
+  await list.getByRole('button', { name: '다시 시도', exact: true }).click();
+  await expect(list.getByRole('alert')).toHaveCount(0);
+  await expect(list.getByRole('listitem')).toHaveCount(125);
+});
