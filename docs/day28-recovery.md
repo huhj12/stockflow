@@ -60,3 +60,5 @@ upsert로 기존 고유 일봉 수가 유지되더라도 OHLCV·collected_at은 
 격리 DB test:recovery: 키 없는 fetch 차단 CLI 계획 성공·DB 지문 불변, 잘못된 대상/구간·변조/만료/카탈로그 변경 거부, 잠금 경쟁·유일 claim·원본 보존·upsert 행 수 불변과 collected_at 변경, 과거 interrupted 명시 선택·스냅샷 외 대상 거부·실패 구간 선택, 별도 합성 프로세스를 claim 커밋 후 강제 종료하고 잠금 해제/같은 계획 재적용 거부를 검증한다. 실제 KIS 호출은 없다.
 
 기존 DB 통합·백업/복원·공개/개인 E2E·실제 서버 연결 리허설·Docker 검사는 유지한다. CLI/서버 API 코드 변경만 있어 로컬 UI E2E 전체 반복은 CI에서 확인한다.
+
+추가 경계 검증: DB 행 잠금 대기 중15분 만료가 지나면 claim 직전 다시 거부한다. 관리자 적용 CLI 자체도 합성 fetch 응답으로 실행해 외부 HTTP 없이 성공/중단 실행 정리를 검증한다.

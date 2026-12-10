@@ -272,6 +272,7 @@ export async function applyRecovery(
       );
     },
     onStart: async (c, id) => {
+      parseRecoveryPlan(plan, confirmation, now ?? new Date());
       await c.query(
         'INSERT INTO archive_recovery_claims(plan_hash,original_run_id,run_id) VALUES($1,$2,$3)',
         [plan.hash, plan.request.runId, id],

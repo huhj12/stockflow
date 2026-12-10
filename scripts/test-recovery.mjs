@@ -44,6 +44,10 @@ const guard = path.join(
   tmpdir(),
   'stockflow-recovery-' + randomUUID() + '.cjs',
 );
+const planFile = path.join(
+  tmpdir(),
+  'stockflow-recovery-plan-' + randomUUID() + '.json',
+);
 let child;
 async function fingerprint() {
   const rows = [];
@@ -222,6 +226,25 @@ try {
     await holder.query('SELECT pg_advisory_unlock($1)', [collectionLock]);
     holder.release();
   }
+  // A plan that expires while waiting on an existing source row must not commit a claim.
+  const expiring = await planRecovery(
+    repo,
+    { runId: original },
+    new Date(Date.now() - 15 * 60000 + 1000),
+  );
+  const blocker = await repo.pool.connect();
+  await blocker.query('BEGIN');
+  await blocker.query(
+    'SELECT id FROM archive_collection_runs WHERE id=$1 FOR UPDATE',
+    [original],
+  );
+  const pending = applyRecovery(repo, expiring, expiring.hash, provider);
+  const rejection = assert.rejects(pending);
+  await new Promise((r) => setTimeout(r, 1250));
+  await blocker.query('ROLLBACK');
+  blocker.release();
+  await rejection;
+  assert.equal(calls, 0);
   const beforeOriginal = (
     await repo.pool.query(
       'SELECT to_jsonb(r) AS v FROM archive_collection_runs r WHERE id=$1',
@@ -358,12 +381,52 @@ try {
   await assert.rejects(
     applyRecovery(repo, killedPlan, killedPlan.hash, provider),
   );
+  // Exercise the real administrator CLI with a fetch replacement; no external HTTP is possible.
+  const cliPlan = await planRecovery(repo, { runId: original });
+  await writeFile(planFile, JSON.stringify(cliPlan));
+  await writeFile(
+    guard,
+    `global.fetch=async input=>{const u=new URL(String(input));if(u.pathname==='/oauth2/tokenP')return Response.json({access_token:'fixture-token',access_token_token_expired:'2099-01-01 00:00:00'});if(!u.pathname.endsWith('/inquire-daily-itemchartprice'))throw Error('Unexpected fixture request');return Response.json({rt_cd:'0',output2:[{stck_bsop_date:u.searchParams.get('FID_INPUT_DATE_1'),stck_oprc:'200',stck_hgpr:'240',stck_lwpr:'190',stck_clpr:'230',acml_vol:'10'}]});};`,
+  );
+  const appliedCli = spawnSync(
+    process.execPath,
+    [
+      '--require',
+      guard,
+      'apps/api/dist/archive/cli.js',
+      'recovery-apply',
+      planFile,
+      '--confirm=' + cliPlan.hash,
+      '--apply',
+    ],
+    {
+      env: {
+        ...env,
+        KIS_ENV: 'prod',
+        KIS_APP_KEY: 'fixture-key',
+        KIS_APP_SECRET: 'fixture-secret',
+      },
+      encoding: 'utf8',
+    },
+  );
+  assert.equal(appliedCli.status, 0, 'Synthetic apply CLI failed');
+  assert.equal(JSON.parse(appliedCli.stdout).status, 'success');
+  assert.equal(
+    (
+      await repo.pool.query(
+        'SELECT status FROM archive_collection_runs WHERE id=$1',
+        [killedRun],
+      )
+    ).rows[0].status,
+    'interrupted',
+  );
   console.log(
     'Recovery integration passed: keyless read-only plan, tamper/expiry/state guards, lock race, durable unique claim, upsert preservation and child termination. No KIS calls.',
   );
 } finally {
   child?.kill();
   await unlink(guard).catch(() => {});
+  await unlink(planFile).catch(() => {});
   await repo.onModuleDestroy();
   await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
   await admin.end();
