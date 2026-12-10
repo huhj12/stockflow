@@ -94,7 +94,7 @@ try {
   );
   assert.equal((await repo.checkSchema()).compatible, true);
   await repo.pool.query(
-    'INSERT INTO archive_schema_versions(version) VALUES(4)',
+    'INSERT INTO archive_schema_versions(version) VALUES(5)',
   );
   assert.equal((await repo.checkSchema()).compatible, false);
   await assert.rejects(repo.migrate(), /Unsupported future archive schema/);
@@ -104,9 +104,9 @@ try {
         'SELECT max(version) AS latest FROM archive_schema_versions',
       )
     ).rows[0].latest,
-    4,
+    5,
   );
-  await repo.pool.query('DELETE FROM archive_schema_versions WHERE version=4');
+  await repo.pool.query('DELETE FROM archive_schema_versions WHERE version=5');
   await repo.pool.query(
     'ALTER TABLE archive_stocks ALTER COLUMN master_as_of TYPE text USING master_as_of::text',
   );
@@ -192,14 +192,14 @@ try {
   }
   assert.equal((await repo.latest('005930', 'fixture')).close, 120);
 
-  // V1 -> V3 is additive and repeatable; unrelated constraints and candles survive.
+  // V1 -> V4 is additive and repeatable; unrelated constraints and candles survive.
   assert.deepEqual(
     (
       await repo.pool.query(
         'SELECT version FROM archive_schema_versions ORDER BY version',
       )
     ).rows.map((r) => r.version),
-    [1, 2, 3],
+    [1, 2, 3, 4],
   );
   assert.equal(
     (

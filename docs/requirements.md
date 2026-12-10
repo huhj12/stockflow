@@ -150,3 +150,7 @@ API 관리 명령 check는 읽기 전용으로 v2 표식/최대 버전2, 기본 
 ## DAY 27 관리자 진단
 
 명시적 v3 스키마 이행과 수집 시작의 대상 스냅샷, 안전한 실패 구간 진단을 추가한다. 인증된 GET /api/archive/collection-runs/:id/issues 및 /targets는 KIS만 기본50·최대100 커서 페이지로 조회한다. 과거 unknown과 미수집 스냅샷을 구분하며 수집 실행은 허용하지 않는다. [전체 필드·이행·한계](day27-collection-diagnostics.md)를 따른다.
+
+## DAY 28 복구 CLI
+
+[재수집 계약](day28-recovery.md)에 따라 READ ONLY 계획과 별도 관리자 적용을 분리한다. 최대30종목·90일·60구간,15분 만료·내용 hash·DB 상태 재검증·수집 잠금·유일 claim을 적용한다. 원본 이력을 보존하고 실제 provider는 시작 커밋 뒤에 생성한다. 신규 HTTP 실행 API는 제공하지 않는다.
