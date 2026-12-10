@@ -1,3 +1,5 @@
+import { planRecovery, applyRecovery } from './recovery';
+import { planArgs, applyArgs } from './recovery-args';
 import 'reflect-metadata';
 import { readFile, stat } from 'node:fs/promises';
 import { isArchiveStockCode } from '@stockflow/shared';
@@ -9,10 +11,56 @@ import { KisClient } from './kis-client';
 import { mockStocks } from '../stocks/stocks.mock';
 async function main() {
   const command = process.argv[2];
-  if (!['check', 'migrate', 'collect', 'import-master'].includes(command ?? ''))
+  if (
+    ![
+      'check',
+      'migrate',
+      'collect',
+      'import-master',
+      'recovery-plan',
+      'recovery-apply',
+    ].includes(command ?? '')
+  )
     throw new Error('Use check, migrate, collect, or import-master');
   const repo = new ArchiveRepository();
   try {
+    if (command === 'recovery-plan') {
+      console.log(
+        JSON.stringify(
+          await planRecovery(repo, planArgs(process.argv.slice(3))),
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+    if (command === 'recovery-apply') {
+      const args = applyArgs(process.argv.slice(3));
+      const fileStat = await stat(args.file);
+      if (
+        process.env.KIS_ENV !== 'prod' ||
+        !process.env.KIS_APP_KEY ||
+        !process.env.KIS_APP_SECRET ||
+        !fileStat.isFile() ||
+        fileStat.size > 128 * 1024
+      )
+        throw Error('Invalid recovery configuration/file');
+      const plan: unknown = JSON.parse(await readFile(args.file, 'utf8'));
+      let provider: KisClient | undefined;
+      const result = await applyRecovery(repo, plan, args.hash, {
+        source: 'kis',
+        daily: (...args) => {
+          provider ??= new KisClient(
+            process.env.KIS_APP_KEY ?? '',
+            process.env.KIS_APP_SECRET ?? '',
+          );
+          return provider.daily(...args);
+        },
+      });
+      console.log(JSON.stringify(result));
+      if (result.status !== 'success') process.exitCode = 1;
+      return;
+    }
     if (command === 'check') {
       if (process.argv.length !== 3)
         throw new Error('check does not accept arguments');

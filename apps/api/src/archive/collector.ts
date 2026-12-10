@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { recordIssue } from './collection-diagnostics';
 import { randomUUID } from 'node:crypto';
 import {
@@ -16,6 +17,11 @@ export async function collectDaily(
   from: string,
   to: string,
   signal?: AbortSignal,
+  control?: {
+    beforeStart: (client: PoolClient) => Promise<void>;
+    onStart: (client: PoolClient, id: string) => Promise<void>;
+    windowsFor: (code: string) => { from: string; to: string }[];
+  },
 ) {
   checkCancellation(signal);
   const windows = dateWindows(from, to);
@@ -36,13 +42,14 @@ export async function collectDaily(
       ])
     ).rows[0].locked;
     if (!locked) return { status: 'locked' as const };
-    // A process killed between BEGIN and final status leaves a visible interrupted run.
-    await client.query(
-      "UPDATE archive_collection_runs SET status='interrupted',finished_at=now() WHERE status='running' AND source=$1",
-      [provider.source],
-    );
     await client.query('BEGIN');
     try {
+      await control?.beforeStart(client);
+      // Only mark stale runs after validation, within the start transaction.
+      await client.query(
+        "UPDATE archive_collection_runs SET status='interrupted',finished_at=now() WHERE status='running' AND source=$1",
+        [provider.source],
+      );
       await repo.seed(stocks, client);
       await client.query(
         "INSERT INTO archive_collection_runs(id,source,status,date_from,date_to,diagnostics_version) VALUES($1,$2,'running',$3,$4,3)",
@@ -53,6 +60,7 @@ export async function collectDaily(
           'INSERT INTO archive_collection_targets(run_id,code) VALUES($1,$2)',
           [id, stock.code],
         );
+      await control?.onStart(client, id);
       await client.query('COMMIT');
       runCreated = true;
     } catch (error) {
@@ -64,7 +72,9 @@ export async function collectDaily(
       checkCancellation(signal);
       attempted++;
       try {
-        for (const window of windows) {
+        for (const window of control
+          ? control.windowsFor(stock.code)
+          : windows) {
           let calls = 0;
           try {
             const bars = await withCollectionRetry(

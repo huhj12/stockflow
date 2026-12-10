@@ -58,6 +58,8 @@ jobs:
         run: npm test
       - name: Verify private PostgreSQL archive and Swagger
         run: npm run test:archive
+      - name: Verify synthetic recovery plan and guarded apply
+        run: npm run test:recovery
       - name: Verify database backup and disposable restore
         env:
           ARCHIVE_DB_CONTAINER: ${{ job.services['archive-postgres'].id }}
