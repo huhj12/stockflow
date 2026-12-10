@@ -130,3 +130,53 @@ jobs:
       - name: Stop containers
         if: always()
         run: docker compose down
+
+  upgrade-images:
+    name: Private image upgrade and rollback rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check out pinned DAY23 baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 78887b878045c011a7a51b0082a487424f64eb17
+          path: baseline-source
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install smoke client and Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Build immutable source-only candidate and baseline images
+        run: |
+          mkdir -p "$RUNNER_TEMP/upgrade-candidate" "$RUNNER_TEMP/upgrade-baseline"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/upgrade-candidate"
+          git -C baseline-source archive HEAD | tar -x -C "$RUNNER_TEMP/upgrade-baseline"
+          candidate_revision=$(git rev-parse HEAD)
+          baseline_revision=$(git -C baseline-source rev-parse HEAD)
+          docker build --target api --label org.opencontainers.image.revision="$candidate_revision" -t stockflow-upgrade-candidate-api:fixture "$RUNNER_TEMP/upgrade-candidate"
+          docker build --target web --build-arg NEXT_PUBLIC_API_BASE_URL=http://localhost:4500/api --label org.opencontainers.image.revision="$candidate_revision" -t stockflow-upgrade-candidate-web:fixture "$RUNNER_TEMP/upgrade-candidate"
+          docker build --target api --label org.opencontainers.image.revision="$baseline_revision" -t stockflow-upgrade-baseline-api:fixture "$RUNNER_TEMP/upgrade-baseline"
+          docker build --target web --build-arg NEXT_PUBLIC_API_BASE_URL=http://localhost:4500/api --label org.opencontainers.image.revision="$baseline_revision" -t stockflow-upgrade-baseline-web:fixture "$RUNNER_TEMP/upgrade-baseline"
+      - name: Verify paired images and disposable DB rollback
+        env:
+          UPGRADE_CANDIDATE_API_IMAGE: stockflow-upgrade-candidate-api:fixture
+          UPGRADE_CANDIDATE_WEB_IMAGE: stockflow-upgrade-candidate-web:fixture
+          UPGRADE_BASELINE_API_IMAGE: stockflow-upgrade-baseline-api:fixture
+          UPGRADE_BASELINE_WEB_IMAGE: stockflow-upgrade-baseline-web:fixture
+        run: npm run test:upgrade:images
+      - name: Upload sanitized upgrade evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: upgrade-images-${{ github.run_id }}
+          path: test-results/upgrade-images-result.json
+          if-no-files-found: error
+          retention-days: 7

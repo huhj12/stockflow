@@ -61,7 +61,12 @@ export async function findStoredArchiveStock(read) {
     after = next;
   }
 }
-export async function verifyPrivateDeployment({ origin, password, now }) {
+export async function verifyPrivateDeployment({
+  origin,
+  password,
+  now,
+  denyExternalRequests = false,
+}) {
   const base = localOrigin(origin);
   ensure(typeof password === 'string' && password.length >= 24, 'credentials');
   const headers = {
@@ -101,6 +106,15 @@ export async function verifyPrivateDeployment({ origin, password, now }) {
       viewport: { width: 1440, height: 1000 },
       httpCredentials: { username: 'stockflow', password },
     });
+    let externalRequests = 0;
+    if (denyExternalRequests)
+      await context.route('**/*', (route) => {
+        if (new URL(route.request().url()).origin !== base) {
+          externalRequests++;
+          return route.abort();
+        }
+        return route.continue();
+      });
     const page = await context.newPage();
     let errors = 0;
     page.on('pageerror', () => errors++);
@@ -124,6 +138,7 @@ export async function verifyPrivateDeployment({ origin, password, now }) {
       .first()
       .waitFor();
     ensure(errors === 0, 'browser runtime');
+    ensure(externalRequests === 0, 'external request boundary');
     await context.close();
     return {
       status: 'passed',
