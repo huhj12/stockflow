@@ -68,3 +68,13 @@ CREATE TABLE IF NOT EXISTS archive_collection_issues(
 CREATE INDEX IF NOT EXISTS archive_issues_run_cursor ON archive_collection_issues(run_id,id);
 INSERT INTO archive_schema_versions(version) VALUES(3) ON CONFLICT DO NOTHING;
 `;
+
+export const schemaV4 = `
+CREATE TABLE IF NOT EXISTS archive_recovery_claims(
+ plan_hash text PRIMARY KEY CHECK(plan_hash ~ '^[a-f0-9]{64}$'),
+ original_run_id uuid NOT NULL REFERENCES archive_collection_runs(id),
+ run_id uuid NOT NULL UNIQUE REFERENCES archive_collection_runs(id),
+ claimed_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO archive_schema_versions(version) VALUES(4) ON CONFLICT DO NOTHING;
+`;

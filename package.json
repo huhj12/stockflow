@@ -25,7 +25,8 @@
     "test:e2e:archive": "playwright test --config playwright.archive.config.ts",
     "bench:archive": "node scripts/benchmark-archive-workspace.mjs",
     "test:release:archive": "node scripts/test-archive-release.mjs",
-    "smoke:private": "node scripts/smoke-private-deployment.mjs"
+    "smoke:private": "node scripts/smoke-private-deployment.mjs",
+    "test:recovery": "node scripts/test-recovery.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",

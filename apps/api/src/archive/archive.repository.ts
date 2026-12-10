@@ -3,7 +3,7 @@ import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
 import type { Stock, ArchiveStockPage } from '@stockflow/shared';
 import { archiveDatabaseUrl } from './config';
-import { schemaV1, schemaV2, schemaV3 } from './schema';
+import { schemaV1, schemaV2, schemaV3, schemaV4 } from './schema';
 import type { DailyBar } from './kis-client';
 export const collectionLock = 1515001;
 @Injectable()
@@ -33,13 +33,13 @@ export class ArchiveRepository implements OnModuleDestroy {
         `SELECT to_regclass('archive_schema_versions') IS NOT NULL AS "versionsPresent",
           (to_regclass('archive_stocks') IS NOT NULL AND to_regclass('archive_daily_candles') IS NOT NULL AND to_regclass('archive_collection_runs') IS NOT NULL) AS "archiveTablesPresent",
           EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('archive_stocks') AND attname='master_as_of' AND atttypid='date'::regtype AND NOT attisdropped) AS "masterDateColumn",
-          (to_regclass('archive_collection_targets') IS NOT NULL AND to_regclass('archive_collection_issues') IS NOT NULL) AS "diagnosticsTablesPresent",
+          (to_regclass('archive_collection_targets') IS NOT NULL AND to_regclass('archive_collection_issues') IS NOT NULL AND to_regclass('archive_recovery_claims') IS NOT NULL) AS "diagnosticsTablesPresent",
           EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('archive_collection_runs') AND attname='diagnostics_version' AND atttypid='integer'::regtype AND NOT attisdropped) AS "diagnosticsColumn"`,
       );
       const version = rows[0].versionsPresent
         ? (
             await client.query(
-              'SELECT coalesce(bool_or(version=3),false) AS applied, max(version) AS latest FROM archive_schema_versions',
+              'SELECT coalesce(bool_or(version=4),false) AS applied, max(version) AS latest FROM archive_schema_versions',
             )
           ).rows[0]
         : { applied: false, latest: null };
@@ -49,12 +49,12 @@ export class ArchiveRepository implements OnModuleDestroy {
       return {
         compatible:
           versionApplied &&
-          latestVersion === 3 &&
+          latestVersion === 4 &&
           rows[0].archiveTablesPresent &&
           rows[0].masterDateColumn &&
           rows[0].diagnosticsTablesPresent &&
           rows[0].diagnosticsColumn,
-        requiredVersion: 3,
+        requiredVersion: 4,
         latestVersion,
         versionApplied,
         archiveTablesPresent: rows[0].archiveTablesPresent as boolean,
@@ -83,12 +83,13 @@ export class ArchiveRepository implements OnModuleDestroy {
           await client.query(
             'SELECT max(version) AS latest FROM archive_schema_versions',
           )
-        ).rows[0].latest > 3
+        ).rows[0].latest > 4
       )
         throw new Error('Unsupported future archive schema');
       await client.query(schemaV1);
       await client.query(schemaV2);
       await client.query(schemaV3);
+      await client.query(schemaV4);
       // Schema and curated seed must commit together: a failed seed cannot leave half a release applied.
       await this.seed(stocks, client);
       await client.query('COMMIT');

@@ -190,3 +190,7 @@ DAY 15 개인 서버에서 삼성전자 실제 KIS 일봉 60개 저장·중복 �
 ## DAY 27 수집 진단 저장·조회
 
 [진단 v3 계약](docs/day27-collection-diagnostics.md)에 실패 구간·원인·시도 횟수와 실행 시작 대상 스냅샷을 저장하고 인증된 관리자 API/Swagger로 조회하는 기능을 추가했다. 과거 기록은 unknown이며 운영 DB 이행·WTS 진단 패널·복구 실행은 별도다.
+
+## DAY 28 재수집 계획·관리자 적용
+
+[계획/적용 CLI와 v4 계약](docs/day28-recovery.md)을 추가했다. 키·네트워크 없이 계획을 검토하고 별도 hash 확인·적용 플래그로 실행한다. 운영 적용·실제 KIS 재수집은 별도이며 이번 검증은 합성 provider만 사용한다. `npm run test:recovery`는 loopback `_test` DB에서 검증한다.
