@@ -155,6 +155,9 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
+      # The smoke runner imports the shared workspace on the host, outside Docker.
+      - name: Build host shared contract for smoke runner
+        run: npm run build -w @stockflow/shared
       - name: Build immutable source-only candidate and baseline images
         run: |
           mkdir -p "$RUNNER_TEMP/upgrade-candidate" "$RUNNER_TEMP/upgrade-baseline"
