@@ -408,6 +408,74 @@ try {
   assert.equal(spec.paths['/api/stocks'], undefined);
   assert.equal(spec.components.securitySchemes.basic.type, 'http');
   assert.equal((await fetch(base + '/api/docs/', { headers })).status, 200);
+  const statusPath = base + '/api/archive/collection-status';
+  assert.equal((await fetch(statusPath)).status, 401);
+  assert.equal(
+    (await fetch(statusPath + '?source=fixture', { headers })).status,
+    400,
+  );
+  assert.equal(
+    (await fetch(statusPath + '?source=kis&source=fixture', { headers }))
+      .status,
+    400,
+  );
+  const emptyStatus = await (await fetch(statusPath, { headers })).json();
+  assert.equal(emptyStatus.latestRun, null);
+  assert.equal(emptyStatus.lastSuccessfulRun, null);
+  assert.equal(emptyStatus.latestStoredDate, null);
+  assert.equal(emptyStatus.lastCollectedAt, null);
+  // More than fifty newer failed runs must not hide the older successful KIS run.
+  await repo.pool
+    .query(`INSERT INTO archive_collection_runs(id,source,status,date_from,date_to,started_at,finished_at)
+    SELECT gen_random_uuid(),'kis','failed','2026-11-01','2026-11-27','2026-11-20T00:00:00Z'::timestamptz + n*interval '1 minute','2026-11-20T02:00:00Z' FROM generate_series(1,55) n`);
+  await repo.pool
+    .query(`INSERT INTO archive_collection_runs(id,source,status,date_from,date_to,started_at,finished_at)
+    VALUES(gen_random_uuid(),'kis','success','2026-11-01','2026-11-19','2026-11-19T10:00:00Z','2026-11-19T10:01:00Z')`);
+  const currentId = randomUUID();
+  await repo.pool.query(
+    `INSERT INTO archive_collection_runs(id,source,status,date_from,date_to,started_at,attempted,succeeded,rows_written,failure_codes)
+    VALUES($1,'kis','running','2026-11-01','2026-11-27','2026-11-27T10:00:00Z',2,1,1,ARRAY['000660'])`,
+    [currentId],
+  );
+  // Synthetic KIS rows live only in this disposable test schema; no provider requests.
+  await repo.pool
+    .query(`INSERT INTO archive_daily_candles(code,exchange,trade_date,adjusted,open,high,low,close,volume,source,collected_at)
+    VALUES('005930','KRX','2026-11-27',false,100,120,90,110,10,'kis','2026-11-27T10:10:00Z'),
+    ('005930','KRX','2026-11-26',false,100,120,90,110,10,'kis','2026-11-28T10:10:00Z')`);
+  for (const state of [
+    'running',
+    'success',
+    'partial',
+    'failed',
+    'interrupted',
+  ]) {
+    await repo.pool.query(
+      'UPDATE archive_collection_runs SET status=$2,finished_at=$3 WHERE id=$1',
+      [currentId, state, state === 'running' ? null : '2026-11-27T10:11:00Z'],
+    );
+    const response = await fetch(statusPath, { headers });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control'), /no-store/);
+    const status = await response.json();
+    assert.equal(status.source, 'kis');
+    assert.equal(status.scope, 'stored-archive');
+    assert.equal(status.latestRun.status, state);
+    assert.equal(status.latestRun.failedCount, 1);
+    assert.equal(status.latestRun.dateTo, '2026-11-27');
+    assert.equal(status.latestRun.failure_codes, undefined);
+    assert.equal(status.lastSuccessfulRun.status, 'success');
+    assert.equal(
+      status.lastSuccessfulRun.dateTo,
+      state === 'success' ? '2026-11-27' : '2026-11-19',
+    );
+    assert.equal(status.latestStoredDate, '2026-11-27');
+    assert.equal(
+      Date.parse(status.lastCollectedAt),
+      Date.parse('2026-11-28T10:10:00Z'),
+    );
+    assert.ok(Number.isFinite(Date.parse(status.checkedAt)));
+  }
+  assert.ok(spec.paths['/api/archive/collection-status']);
   const runs = await (
     await fetch(base + '/api/archive/collection-runs', { headers })
   ).json();

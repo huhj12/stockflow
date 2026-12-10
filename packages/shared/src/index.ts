@@ -6,3 +6,6 @@ export type * from './candle';
 export type * from './quote-stream';
 export { isArchiveStockCode, ARCHIVE_CODE_PATTERN } from './archive';
 export type { ArchiveCatalogStock, ArchiveStockPage } from './archive';
+
+export { ARCHIVE_COLLECTION_STATUSES } from './archive';
+export type { ArchiveCollectionRun, ArchiveCollectionStatus } from './archive';

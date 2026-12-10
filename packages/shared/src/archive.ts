@@ -19,3 +19,33 @@ export type ArchiveStockPage = {
   scope: 'stored-catalog';
   source: 'kis' | 'fixture';
 };
+
+export const ARCHIVE_COLLECTION_STATUSES = [
+  'running',
+  'success',
+  'partial',
+  'failed',
+  'interrupted',
+] as const;
+export type ArchiveCollectionRun = {
+  status: (typeof ARCHIVE_COLLECTION_STATUSES)[number];
+  dateFrom: string;
+  dateTo: string;
+  startedAt: string;
+  finishedAt: string | null;
+  attempted: number;
+  succeeded: number;
+  rowsWritten: number;
+  failedCount: number;
+};
+export type ArchiveCollectionStatus = {
+  source: 'kis';
+  exchange: 'KRX';
+  adjusted: false;
+  scope: 'stored-archive';
+  checkedAt: string;
+  latestRun: ArchiveCollectionRun | null;
+  lastSuccessfulRun: ArchiveCollectionRun | null;
+  latestStoredDate: string | null;
+  lastCollectedAt: string | null;
+};
