@@ -1,3 +1,4 @@
+import { diagnosisPage } from './collection-diagnostics';
 import {
   BadRequestException,
   Controller,
@@ -21,6 +22,8 @@ import {
   isArchiveStockCode,
   ARCHIVE_CODE_PATTERN,
   ARCHIVE_COLLECTION_STATUSES,
+  ARCHIVE_FAILURE_CATEGORIES,
+  ARCHIVE_FAILURE_STAGES,
 } from '@stockflow/shared';
 import { ArchiveRepository } from './archive.repository';
 import { ArchiveGuard } from './archive-auth';
@@ -37,6 +40,56 @@ function code(value: string) {
     );
   return value;
 }
+const diagnosisSchema = {
+  type: 'object',
+  properties: {
+    runId: { type: 'string', format: 'uuid' },
+    source: { type: 'string', enum: ['kis'] },
+    status: { type: 'string', enum: [...ARCHIVE_COLLECTION_STATUSES] },
+    diagnosticsVersion: { type: 'integer', enum: [0, 3] },
+    targetCount: { type: 'integer', minimum: 0 },
+    legacyUnknown: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        category: { type: 'string', enum: ['unknown'] },
+        failedCodes: {
+          type: 'array',
+          items: { type: 'string', pattern: ARCHIVE_CODE_PATTERN },
+        },
+      },
+    },
+    total: { type: 'integer', minimum: 0 },
+    nextCursor: { type: 'string', nullable: true },
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          code: {
+            type: 'string',
+            nullable: true,
+            pattern: ARCHIVE_CODE_PATTERN,
+          },
+          dateFrom: { type: 'string', format: 'date' },
+          dateTo: { type: 'string', format: 'date' },
+          category: { type: 'string', enum: [...ARCHIVE_FAILURE_CATEGORIES] },
+          stage: { type: 'string', enum: [...ARCHIVE_FAILURE_STAGES] },
+          attempts: { type: 'integer', minimum: 0, maximum: 3 },
+          retryable: { type: 'boolean' },
+          httpStatus: {
+            type: 'integer',
+            nullable: true,
+            minimum: 100,
+            maximum: 599,
+          },
+          observedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+    },
+  },
+};
 const collectionRunSchema = {
   type: 'object' as const,
   properties: {
@@ -322,6 +375,98 @@ export class ArchiveController {
     if (source(inputSource) !== 'kis')
       throw new BadRequestException('Collection status supports kis only');
     return this.repo.collectionStatus();
+  }
+  @Get('collection-runs/:id/issues')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'KIS 실행의 실패 진단 페이지 (과거 실행은 unknown, 원문 없음)',
+  })
+  @ApiParam({ name: 'id', type: String, format: 'uuid' })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    minimum: 1,
+    maximum: 100,
+  })
+  @ApiQuery({
+    name: 'after',
+    required: false,
+    type: String,
+    description: '응답 nextCursor의 십진수 문자열',
+  })
+  @ApiResponse({ status: 404, description: 'KIS 실행 기록 없음' })
+  @ApiResponse({
+    status: 200,
+    description:
+      '진단 페이지. diagnosticsVersion=0이면 legacyUnknown, 새 기록은 분류·단계·횟수·요청 구간만 제공',
+    schema: diagnosisSchema,
+  })
+  async issues(
+    @Param('id') id: unknown,
+    @Query('limit') limit: unknown,
+    @Query('after') after: unknown,
+  ) {
+    let page;
+    try {
+      page = diagnosisPage(id, limit, after);
+    } catch {
+      throw new BadRequestException('Invalid diagnosis page');
+    }
+    const result = await this.repo.diagnosis(page.id, page.limit, page.after);
+    if (!result) throw new NotFoundException('KIS collection run not found');
+    return result;
+  }
+  @Get('collection-runs/:id/targets')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'KIS 실행의 시작 시 대상 스냅샷 (과거 실행은 available=false)',
+  })
+  @ApiParam({ name: 'id', type: String, format: 'uuid' })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    minimum: 1,
+    maximum: 100,
+  })
+  @ApiQuery({
+    name: 'after',
+    required: false,
+    type: String,
+    pattern: ARCHIVE_CODE_PATTERN,
+  })
+  @ApiResponse({ status: 404, description: 'KIS 실행 기록 없음' })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: 'object',
+      properties: {
+        runId: { type: 'string', format: 'uuid' },
+        available: { type: 'boolean' },
+        items: {
+          type: 'array',
+          items: { type: 'string', pattern: ARCHIVE_CODE_PATTERN },
+        },
+        total: { type: 'integer' },
+        nextCursor: { type: 'string', nullable: true },
+      },
+    },
+  })
+  async targets(
+    @Param('id') id: unknown,
+    @Query('limit') limit: unknown,
+    @Query('after') after: unknown,
+  ) {
+    let page;
+    try {
+      page = diagnosisPage(id, limit, after, true);
+    } catch {
+      throw new BadRequestException('Invalid target page');
+    }
+    const result = await this.repo.targets(page.id, page.limit, page.after);
+    if (!result) throw new NotFoundException('KIS collection run not found');
+    return result;
   }
   @Get('collection-runs')
   @ApiOperation({ summary: '최근 수집 실행 50건 확인 (개인 관리자)' })

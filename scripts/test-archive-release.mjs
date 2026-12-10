@@ -193,10 +193,12 @@ try {
     "ALTER TABLE archive_stocks ADD CONSTRAINT release_seed_guard CHECK(code <> '000660')",
   );
   assert.equal(cli('migrate').status, 1);
+  assert.equal((await repo.checkSchema()).diagnosticsTablesPresent, false);
+  assert.equal((await repo.checkSchema()).diagnosticsColumn, false);
   assert.equal(
     (await repo.checkSchema()).compatible,
     false,
-    'A failed seed must not leave the v2 schema committed',
+    'A failed seed must not leave the v3 schema committed',
   );
   assert.deepEqual(
     await fingerprint(),
@@ -453,5 +455,5 @@ await writeFile(
   JSON.stringify({ ...evidence, cleanup: 'passed' }, null, 2) + '\n',
 );
 console.log(
-  'Archive release rehearsal passed: v1 rejection, explicit v2/data preservation, authenticated browser -> Next -> Nest -> PostgreSQL, search/chart/favorites, restart/retry, unchanged data and cleanup. Evidence: test-results/archive-release-result.json',
+  'Archive release rehearsal passed: v1 rejection, explicit v3/data preservation, authenticated browser -> Next -> Nest -> PostgreSQL, search/chart/favorites, restart/retry, unchanged data and cleanup. Evidence: test-results/archive-release-result.json',
 );

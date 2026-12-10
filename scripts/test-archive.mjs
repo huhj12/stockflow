@@ -69,11 +69,32 @@ try {
   } finally {
     legacy.release();
   }
+  await repo.pool.query(schemaV2);
+  const v2Rows = JSON.stringify(
+    (await repo.pool.query('SELECT * FROM archive_stocks ORDER BY code')).rows,
+  );
+  assert.equal((await repo.checkSchema()).latestVersion, 2);
+  assert.equal((await repo.checkSchema()).compatible, false);
   await repo.migrate();
+  assert.equal(
+    JSON.stringify(
+      (await repo.pool.query('SELECT * FROM archive_stocks ORDER BY code'))
+        .rows,
+    ),
+    v2Rows,
+  );
   await repo.migrate();
   assert.equal((await repo.checkSchema()).compatible, true);
   await repo.pool.query(
-    'INSERT INTO archive_schema_versions(version) VALUES(3)',
+    'ALTER TABLE archive_collection_issues RENAME TO temporarily_hidden_issues',
+  );
+  assert.equal((await repo.checkSchema()).compatible, false);
+  await repo.pool.query(
+    'ALTER TABLE temporarily_hidden_issues RENAME TO archive_collection_issues',
+  );
+  assert.equal((await repo.checkSchema()).compatible, true);
+  await repo.pool.query(
+    'INSERT INTO archive_schema_versions(version) VALUES(4)',
   );
   assert.equal((await repo.checkSchema()).compatible, false);
   await assert.rejects(repo.migrate(), /Unsupported future archive schema/);
@@ -83,9 +104,9 @@ try {
         'SELECT max(version) AS latest FROM archive_schema_versions',
       )
     ).rows[0].latest,
-    3,
+    4,
   );
-  await repo.pool.query('DELETE FROM archive_schema_versions WHERE version=3');
+  await repo.pool.query('DELETE FROM archive_schema_versions WHERE version=4');
   await repo.pool.query(
     'ALTER TABLE archive_stocks ALTER COLUMN master_as_of TYPE text USING master_as_of::text',
   );
@@ -171,14 +192,14 @@ try {
   }
   assert.equal((await repo.latest('005930', 'fixture')).close, 120);
 
-  // V1 -> V2 is additive and repeatable; unrelated constraints and candles survive.
+  // V1 -> V3 is additive and repeatable; unrelated constraints and candles survive.
   assert.deepEqual(
     (
       await repo.pool.query(
         'SELECT version FROM archive_schema_versions ORDER BY version',
       )
     ).rows.map((r) => r.version),
-    [1, 2],
+    [1, 2, 3],
   );
   assert.equal(
     (
@@ -481,6 +502,158 @@ try {
   ).json();
   assert.ok(runs.some((r) => r.status === 'partial'));
   assert.ok(runs.some((r) => r.status === 'interrupted'));
+  const {
+    CollectionError,
+  } = require('../apps/api/dist/archive/collection-error.js');
+  // The pre-v3 record has no diagnosis and must remain unknown.
+  await repo.pool.query(
+    'UPDATE archive_collection_runs SET failure_codes=$2 WHERE id=$1',
+    [currentId, ['SECRET_SENTINEL', '005930']],
+  );
+  const legacyDiagnosis = await (
+    await fetch(
+      base + '/api/archive/collection-runs/' + currentId + '/issues',
+      { headers },
+    )
+  ).json();
+  assert.equal(legacyDiagnosis.diagnosticsVersion, 0);
+  assert.equal(legacyDiagnosis.legacyUnknown.category, 'unknown');
+  assert.deepEqual(legacyDiagnosis.legacyUnknown.failedCodes, ['005930']);
+  assert.ok(!JSON.stringify(legacyDiagnosis).includes('SECRET_SENTINEL'));
+  assert.equal((await repo.targets(currentId)).available, false);
+  const otherRunning = randomUUID();
+  await repo.pool.query(
+    "INSERT INTO archive_collection_runs(id,source,status,date_from,date_to) VALUES($1,'fixture','running',$2,$3)",
+    [otherRunning, from, to],
+  );
+  const diagnosticRun = await collectDaily(
+    repo,
+    {
+      source: 'kis',
+      daily: async (code, start) => {
+        if (code === '000660')
+          throw new CollectionError('authentication', 'token', 401);
+        if (start !== '2026-09-01')
+          throw new CollectionError('network', 'fetch');
+        return [{ ...bar(), date: start }];
+      },
+    },
+    stocks,
+    '2026-09-01',
+    '2026-11-01',
+  );
+  assert.equal(diagnosticRun.status, 'failed');
+  assert.equal(
+    (
+      await repo.pool.query(
+        'SELECT status FROM archive_collection_runs WHERE id=$1',
+        [otherRunning],
+      )
+    ).rows[0].status,
+    'running',
+  );
+  const rootPath = base + '/api/archive/collection-runs/' + diagnosticRun.id;
+  const diagResponse = await fetch(rootPath + '/issues?limit=1', { headers });
+  assert.equal(diagResponse.status, 200);
+  assert.match(diagResponse.headers.get('cache-control'), /no-store/);
+  const firstIssue = await diagResponse.json();
+  assert.equal(firstIssue.total, 2);
+  assert.equal(firstIssue.targetCount, 2);
+  assert.equal(firstIssue.diagnosticsVersion, 3);
+  assert.equal(firstIssue.legacyUnknown, null);
+  assert.equal(firstIssue.items[0].category, 'network');
+  assert.equal(firstIssue.items[0].attempts, 3);
+  assert.equal(firstIssue.items[0].dateFrom, '2026-10-31');
+  assert.equal(typeof firstIssue.items[0].id, 'string');
+  const nextIssue = await (
+    await fetch(rootPath + '/issues?after=' + firstIssue.nextCursor, {
+      headers,
+    })
+  ).json();
+  assert.equal(nextIssue.items.length, 1);
+  assert.equal(nextIssue.items[0].category, 'authentication');
+  assert.equal(nextIssue.items[0].httpStatus, 401);
+  assert.equal(nextIssue.nextCursor, null);
+  const targetPage = await (
+    await fetch(rootPath + '/targets?limit=1', { headers })
+  ).json();
+  assert.deepEqual(targetPage.items, ['000660']);
+  assert.equal(targetPage.available, true);
+  assert.equal(targetPage.total, 2);
+  assert.deepEqual(
+    (await repo.targets(diagnosticRun.id, 1, targetPage.nextCursor)).items,
+    ['005930'],
+  );
+  assert.equal(
+    (await repo.candles('005930', '2026-09-01', '2026-11-01', 'kis')).length,
+    1,
+  );
+  const emptyRun = await collectDaily(
+    repo,
+    { source: 'kis', daily: async () => [] },
+    [stocks[0]],
+    from,
+    to,
+  );
+  const emptyIssue = await repo.diagnosis(emptyRun.id);
+  assert.equal(emptyIssue.items[0].category, 'empty_result');
+  const fixtureRun = await collectDaily(repo, provider, [stocks[0]], from, to);
+  assert.equal(
+    (
+      await fetch(
+        base + '/api/archive/collection-runs/' + fixtureRun.id + '/issues',
+        { headers },
+      )
+    ).status,
+    404,
+  );
+  for (const route of ['/issues', '/targets']) {
+    assert.equal((await fetch(rootPath + route)).status, 401);
+    assert.equal(
+      (
+        await fetch(
+          base + '/api/archive/collection-runs/' + randomUUID() + route,
+          { headers },
+        )
+      ).status,
+      404,
+    );
+    for (const q of [
+      'limit=101',
+      'limit=1&limit=2',
+      'after=-1',
+      'after=9223372036854775808',
+    ])
+      assert.equal(
+        (await fetch(rootPath + route + '?' + q, { headers })).status,
+        400,
+      );
+  }
+  const beforeDuplicate = (
+    await repo.pool.query(
+      'SELECT count(*)::int AS n FROM archive_collection_runs',
+    )
+  ).rows[0].n;
+  await assert.rejects(
+    collectDaily(repo, provider, [stocks[0], stocks[0]], from, to),
+  );
+  assert.equal(
+    (
+      await repo.pool.query(
+        'SELECT count(*)::int AS n FROM archive_collection_runs',
+      )
+    ).rows[0].n,
+    beforeDuplicate,
+  );
+  assert.ok(spec.paths['/api/archive/collection-runs/{id}/issues']);
+  assert.equal(
+    (
+      await fetch(base + '/api/archive/collection-runs/not-a-uuid/issues', {
+        headers,
+      })
+    ).status,
+    400,
+  );
   console.log(
     'Archive PostgreSQL integration passed: migration, upsert, rollback, source separation, lock, partial/empty/interrupted runs, private API and OpenAPI',
   );
