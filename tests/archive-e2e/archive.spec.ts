@@ -74,7 +74,9 @@ test.describe('authenticated personal workspace', () => {
   }) => {
     await page.goto('/archive');
     await page.getByRole('combobox', { name: '시장' }).selectOption('KOSDAQ');
-    await expect(page.getByRole('status')).toContainText('1개');
+    await expect(
+      page.getByRole('region', { name: '저장 종목 검색' }).getByRole('status'),
+    ).toContainText('1개');
     await expect(
       page
         .getByRole('region', { name: '저장 종목 검색' })
