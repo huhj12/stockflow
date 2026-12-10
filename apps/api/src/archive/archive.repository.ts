@@ -3,7 +3,7 @@ import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
 import type { Stock, ArchiveStockPage } from '@stockflow/shared';
 import { archiveDatabaseUrl } from './config';
-import { schemaV1, schemaV2 } from './schema';
+import { schemaV1, schemaV2, schemaV3 } from './schema';
 import type { DailyBar } from './kis-client';
 export const collectionLock = 1515001;
 @Injectable()
@@ -32,12 +32,14 @@ export class ArchiveRepository implements OnModuleDestroy {
       const { rows } = await client.query(
         `SELECT to_regclass('archive_schema_versions') IS NOT NULL AS "versionsPresent",
           (to_regclass('archive_stocks') IS NOT NULL AND to_regclass('archive_daily_candles') IS NOT NULL AND to_regclass('archive_collection_runs') IS NOT NULL) AS "archiveTablesPresent",
-          EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('archive_stocks') AND attname='master_as_of' AND atttypid='date'::regtype AND NOT attisdropped) AS "masterDateColumn"`,
+          EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('archive_stocks') AND attname='master_as_of' AND atttypid='date'::regtype AND NOT attisdropped) AS "masterDateColumn",
+          (to_regclass('archive_collection_targets') IS NOT NULL AND to_regclass('archive_collection_issues') IS NOT NULL) AS "diagnosticsTablesPresent",
+          EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('archive_collection_runs') AND attname='diagnostics_version' AND atttypid='integer'::regtype AND NOT attisdropped) AS "diagnosticsColumn"`,
       );
       const version = rows[0].versionsPresent
         ? (
             await client.query(
-              'SELECT coalesce(bool_or(version=2),false) AS applied, max(version) AS latest FROM archive_schema_versions',
+              'SELECT coalesce(bool_or(version=3),false) AS applied, max(version) AS latest FROM archive_schema_versions',
             )
           ).rows[0]
         : { applied: false, latest: null };
@@ -47,14 +49,18 @@ export class ArchiveRepository implements OnModuleDestroy {
       return {
         compatible:
           versionApplied &&
-          latestVersion === 2 &&
+          latestVersion === 3 &&
           rows[0].archiveTablesPresent &&
-          rows[0].masterDateColumn,
-        requiredVersion: 2,
+          rows[0].masterDateColumn &&
+          rows[0].diagnosticsTablesPresent &&
+          rows[0].diagnosticsColumn,
+        requiredVersion: 3,
         latestVersion,
         versionApplied,
         archiveTablesPresent: rows[0].archiveTablesPresent as boolean,
         masterDateColumn: rows[0].masterDateColumn as boolean,
+        diagnosticsTablesPresent: rows[0].diagnosticsTablesPresent as boolean,
+        diagnosticsColumn: rows[0].diagnosticsColumn as boolean,
       };
     } catch (error) {
       await client.query('ROLLBACK');
@@ -77,11 +83,12 @@ export class ArchiveRepository implements OnModuleDestroy {
           await client.query(
             'SELECT max(version) AS latest FROM archive_schema_versions',
           )
-        ).rows[0].latest > 2
+        ).rows[0].latest > 3
       )
         throw new Error('Unsupported future archive schema');
       await client.query(schemaV1);
       await client.query(schemaV2);
+      await client.query(schemaV3);
       // Schema and curated seed must commit together: a failed seed cannot leave half a release applied.
       await this.seed(stocks, client);
       await client.query('COMMIT');
@@ -227,6 +234,48 @@ export class ArchiveRepository implements OnModuleDestroy {
       FROM archive_daily_candles WHERE source='kis' AND exchange='KRX' AND adjusted=false
     `);
     return result.rows[0];
+  }
+  async diagnosis(
+    runId: string,
+    limit = 50,
+    after = '0',
+    source: 'kis' | 'fixture' = 'kis',
+  ) {
+    const { rows } = await this.pool.query(
+      `
+      WITH selected AS (SELECT * FROM archive_collection_runs WHERE id=$1 AND source=$4),
+      page AS (SELECT i.id::text AS id,i.code,i.date_from::text AS "dateFrom",i.date_to::text AS "dateTo",i.category,i.stage,i.attempts,i.retryable,i.http_status AS "httpStatus",i.observed_at AS "observedAt"
+        FROM archive_collection_issues i JOIN selected r ON r.id=i.run_id WHERE i.id>$3::bigint ORDER BY i.id LIMIT $2)
+      SELECT r.id AS "runId",r.source,r.status,r.diagnostics_version AS "diagnosticsVersion",
+        (SELECT count(*)::int FROM archive_collection_targets WHERE run_id=r.id) AS "targetCount",
+        CASE WHEN r.diagnostics_version=0 THEN jsonb_build_object('category','unknown','failedCodes',(SELECT coalesce(jsonb_agg(c),'[]'::jsonb) FROM unnest(r.failure_codes) c WHERE c ~ '^[0-9A-Z]{6}$')) ELSE NULL END AS "legacyUnknown",
+        (SELECT coalesce(jsonb_agg(p ORDER BY p.id::bigint),'[]'::jsonb) FROM page p) AS items,
+        (SELECT count(*)::int FROM archive_collection_issues WHERE run_id=r.id) AS total,
+        CASE WHEN EXISTS(SELECT 1 FROM archive_collection_issues WHERE run_id=r.id AND id>(SELECT max(id::bigint) FROM page)) THEN (SELECT max(id::bigint)::text FROM page) ELSE NULL END AS "nextCursor"
+      FROM selected r`,
+      [runId, limit, after, source],
+    );
+    return rows[0] as
+      import('@stockflow/shared').ArchiveDiagnosisPage | undefined;
+  }
+  async targets(
+    runId: string,
+    limit = 50,
+    after = '',
+    source: 'kis' | 'fixture' = 'kis',
+  ) {
+    const { rows } = await this.pool.query(
+      `
+      WITH selected AS (SELECT id,diagnostics_version FROM archive_collection_runs WHERE id=$1 AND source=$4),
+      page AS (SELECT t.code FROM archive_collection_targets t JOIN selected r ON r.id=t.run_id WHERE t.code>$3 COLLATE "C" ORDER BY t.code COLLATE "C" LIMIT $2)
+      SELECT r.id AS "runId",r.diagnostics_version=3 AS available,
+        (SELECT coalesce(jsonb_agg(p.code ORDER BY p.code COLLATE "C"),'[]'::jsonb) FROM page p) AS items,
+        (SELECT count(*)::int FROM archive_collection_targets WHERE run_id=r.id) AS total,
+        CASE WHEN EXISTS(SELECT 1 FROM archive_collection_targets WHERE run_id=r.id AND code COLLATE "C">(SELECT max(code COLLATE "C") FROM page)) THEN (SELECT max(code COLLATE "C") FROM page) ELSE NULL END AS "nextCursor"
+      FROM selected r`,
+      [runId, limit, after, source],
+    );
+    return rows[0];
   }
   async runs() {
     return (
