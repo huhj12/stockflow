@@ -1,3 +1,10 @@
+import {
+  CollectionError,
+  httpFailure,
+  retryAfter,
+  abortable,
+  checkCancellation,
+} from './collection-error';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { validDate } from './config';
 export type DailyBar = {
@@ -10,17 +17,22 @@ export type DailyBar = {
 };
 export interface DailyProvider {
   source: 'kis' | 'fixture';
-  daily(code: string, from: string, to: string): Promise<DailyBar[]>;
+  daily(
+    code: string,
+    from: string,
+    to: string,
+    signal?: AbortSignal,
+  ): Promise<DailyBar[]>;
 }
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 function integer(value: unknown, positive = true) {
   if (typeof value !== 'string' || !/^\d+$/.test(value))
-    throw new Error('Invalid KIS numeric field');
+    throw new CollectionError('invalid_response', 'normalize');
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < (positive ? 1 : 0))
-    throw new Error('Invalid KIS numeric range');
+    throw new CollectionError('invalid_response', 'normalize');
   return n;
 }
 export function normalizeDaily(
@@ -28,7 +40,8 @@ export function normalizeDaily(
   from: string,
   to: string,
 ): DailyBar[] {
-  if (!Array.isArray(value)) throw new Error('Missing KIS candles');
+  if (!Array.isArray(value))
+    throw new CollectionError('invalid_response', 'normalize');
   const rows = new Map<string, DailyBar>();
   for (const row of value) {
     if (
@@ -36,11 +49,11 @@ export function normalizeDaily(
       typeof row.stck_bsop_date !== 'string' ||
       !/^\d{8}$/.test(row.stck_bsop_date)
     )
-      throw new Error('Invalid KIS candle date');
+      throw new CollectionError('invalid_response', 'normalize');
     const d = row.stck_bsop_date;
     const date = d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6, 8);
     if (!validDate(date) || date < from || date > to || rows.has(date))
-      throw new Error('Invalid or duplicate KIS candle date');
+      throw new CollectionError('invalid_response', 'normalize');
     const bar = {
       date,
       open: integer(row.stck_oprc),
@@ -54,7 +67,7 @@ export function normalizeDaily(
       bar.low > Math.min(bar.open, bar.close) ||
       bar.low > bar.high
     )
-      throw new Error('Invalid KIS OHLC');
+      throw new CollectionError('invalid_response', 'normalize');
     rows.set(date, bar);
   }
   return [...rows.values()].sort((a, b) => a.date.localeCompare(b.date));
@@ -69,42 +82,61 @@ export class KisClient implements DailyProvider {
     private readonly key: string,
     private readonly secret: string,
     private readonly request: typeof fetch = fetch,
-    private readonly wait: (delay: number) => Promise<void> = async (delay) => {
-      await sleep(delay);
+    private readonly wait: (
+      delay: number,
+      signal?: AbortSignal,
+    ) => Promise<void> = async (delay, signal) => {
+      await sleep(delay, undefined, { signal });
     },
   ) {
-    if (!key || !secret)
-      throw new Error('KIS_APP_KEY and KIS_APP_SECRET are required');
+    if (!key || !secret) throw new CollectionError('configuration', 'token');
   }
-  private async json(path: string, init: RequestInit) {
-    // Serial collector calls leave ample headroom below the production 18 TPS ceiling.
+  private async json(path: string, init: RequestInit, signal?: AbortSignal) {
+    checkCancellation(signal);
+    // Preserve the existing serial request spacing; retry policy lives in the collector.
     const isToken = path === '/oauth2/tokenP';
-    await this.wait(
-      Math.max(
-        0,
-        250 - (Date.now() - this.lastRequest),
-        isToken ? 1000 - (Date.now() - this.lastTokenRequest) : 0,
+    await abortable(
+      this.wait(
+        Math.max(
+          0,
+          250 - (Date.now() - this.lastRequest),
+          isToken ? 1000 - (Date.now() - this.lastTokenRequest) : 0,
+        ),
+        signal,
       ),
+      signal,
     );
+    checkCancellation(signal);
     this.lastRequest = Date.now();
     if (isToken) this.lastTokenRequest = this.lastRequest;
+    const stage = isToken ? 'token' : 'fetch';
+    const timeout = AbortSignal.timeout(15000);
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let response: Response;
     try {
       response = await this.request(
         'https://openapi.koreainvestment.com:9443' + path,
-        { ...init, signal: AbortSignal.timeout(15000) },
+        { ...init, signal: requestSignal },
       );
     } catch {
-      throw new Error('KIS request failed');
+      checkCancellation(signal);
+      throw new CollectionError(timeout.aborted ? 'timeout' : 'network', stage);
     }
-    if (!response.ok) throw new Error('KIS HTTP request failed');
+    if (!response.ok)
+      throw httpFailure(
+        response.status,
+        stage,
+        retryAfter(response.headers.get('retry-after')),
+      );
     let body: unknown;
     try {
-      body = await response.json();
+      body = await abortable(response.json(), requestSignal);
     } catch {
-      throw new Error('Invalid KIS response');
+      checkCancellation(signal);
+      if (timeout.aborted) throw new CollectionError('timeout', stage);
+      throw new CollectionError('invalid_response', stage);
     }
-    if (!record(body)) throw new Error('Invalid KIS response');
+    if (!record(body)) throw new CollectionError('invalid_response', stage);
     return body;
   }
   private accessToken() {
@@ -139,12 +171,14 @@ export class KisClient implements DailyProvider {
       !Number.isFinite(expiry) ||
       expiry <= Date.now() + 60000
     )
-      throw new Error('Invalid KIS token response');
+      throw new CollectionError('invalid_response', 'token');
     this.token = { value: body.access_token, expires: expiry };
     return this.token.value;
   }
-  async daily(code: string, from: string, to: string) {
-    const token = await this.accessToken();
+  async daily(code: string, from: string, to: string, signal?: AbortSignal) {
+    checkCancellation(signal);
+    // Shared token issuance remains bounded by its own timeout; one caller cannot cancel other waiters.
+    const token = await abortable(this.accessToken(), signal);
     const params = new URLSearchParams({
       FID_COND_MRKT_DIV_CODE: 'J',
       FID_INPUT_ISCD: code,
@@ -167,8 +201,10 @@ export class KisClient implements DailyProvider {
           custtype: 'P',
         },
       },
+      signal,
     );
-    if (body.rt_cd !== '0') throw new Error('KIS business request failed');
+    if (body.rt_cd !== '0')
+      throw new CollectionError('business_unknown', 'fetch');
     return normalizeDaily(body.output2, from, to);
   }
 }

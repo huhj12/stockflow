@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  withCollectionRetry,
+  checkCancellation,
+  CollectionError,
+} from './collection-error';
 import type { Stock } from '@stockflow/shared';
 import { ArchiveRepository, collectionLock } from './archive.repository';
 import { dateWindows } from './config';
@@ -10,7 +14,9 @@ export async function collectDaily(
   stocks: readonly Stock[],
   from: string,
   to: string,
+  signal?: AbortSignal,
 ) {
+  checkCancellation(signal);
   const windows = dateWindows(from, to);
   const client = await repo.pool.connect();
   let locked = false;
@@ -36,26 +42,25 @@ export async function collectDaily(
       [id, provider.source, from, to],
     );
     for (const stock of stocks) {
+      checkCancellation(signal);
       attempted++;
       try {
         for (const window of windows) {
-          let bars;
-          let lastError: unknown;
-          for (let attempt = 0; attempt < 3; attempt++) {
-            try {
-              bars = await provider.daily(stock.code, window.from, window.to);
-              break;
-            } catch (error) {
-              lastError = error;
-              if (attempt < 2) await sleep(500 * 2 ** attempt);
-            }
+          const bars = await withCollectionRetry(
+            () => provider.daily(stock.code, window.from, window.to, signal),
+            { signal },
+          );
+          checkCancellation(signal);
+          try {
+            await repo.writeBars(client, stock.code, bars, provider.source);
+          } catch {
+            throw new CollectionError('database', 'write');
           }
-          if (!bars) throw lastError;
-          await repo.writeBars(client, stock.code, bars, provider.source);
           rowsWritten += bars.length;
         }
         succeeded++;
       } catch {
+        checkCancellation(signal);
         failed.push(stock.code);
       }
       await client.query(
@@ -82,6 +87,7 @@ export async function collectDaily(
           [id],
         )
         .catch(() => {});
+    checkCancellation(signal);
     throw new Error('Collection failed; inspect private run history');
   } finally {
     // Destroy a damaged connection if unlock fails; never return a held session lock to the pool.
