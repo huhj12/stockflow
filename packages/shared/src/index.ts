@@ -9,3 +9,11 @@ export type { ArchiveCatalogStock, ArchiveStockPage } from './archive';
 
 export { ARCHIVE_COLLECTION_STATUSES } from './archive';
 export type { ArchiveCollectionRun, ArchiveCollectionStatus } from './archive';
+
+export { ARCHIVE_FAILURE_CATEGORIES, ARCHIVE_FAILURE_STAGES } from './archive';
+export type {
+  ArchiveFailureCategory,
+  ArchiveFailureStage,
+  ArchiveCollectionIssue,
+  ArchiveDiagnosisPage,
+} from './archive';

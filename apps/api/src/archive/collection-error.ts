@@ -1,18 +1,10 @@
+import type {
+  ArchiveFailureCategory,
+  ArchiveFailureStage,
+} from '@stockflow/shared';
 import { setTimeout as sleep } from 'node:timers/promises';
-export type FailureCategory =
-  | 'network'
-  | 'timeout'
-  | 'rate_limit'
-  | 'upstream_unavailable'
-  | 'authentication'
-  | 'invalid_response'
-  | 'business_unknown'
-  | 'database'
-  | 'configuration'
-  | 'empty_result'
-  | 'unknown'
-  | 'cancelled';
-export type FailureStage = 'token' | 'fetch' | 'normalize' | 'write';
+export type FailureCategory = ArchiveFailureCategory;
+export type FailureStage = ArchiveFailureStage;
 const transient = new Set<FailureCategory>([
   'network',
   'timeout',

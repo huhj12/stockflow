@@ -1,3 +1,7 @@
+import {
+  ARCHIVE_FAILURE_CATEGORIES,
+  ARCHIVE_FAILURE_STAGES,
+} from '@stockflow/shared';
 // Explicit, additive migration. Advisory lock serializes migration commands.
 export const schemaV1 = `
 CREATE TABLE IF NOT EXISTS archive_schema_versions(version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
@@ -43,4 +47,24 @@ BEGIN
 END $migration$;
 ALTER TABLE archive_stocks VALIDATE CONSTRAINT archive_stocks_code_format_v2;
 INSERT INTO archive_schema_versions(version) VALUES(2) ON CONFLICT DO NOTHING;
+`;
+
+export const schemaV3 = `
+ALTER TABLE archive_collection_runs ADD COLUMN IF NOT EXISTS diagnostics_version integer NOT NULL DEFAULT 0 CHECK(diagnostics_version IN (0,3));
+CREATE TABLE IF NOT EXISTS archive_collection_targets(
+ run_id uuid NOT NULL REFERENCES archive_collection_runs(id),
+ code varchar(6) NOT NULL REFERENCES archive_stocks(code) CHECK(code ~ '^[0-9A-Z]{6}$'),
+ PRIMARY KEY(run_id,code)
+);
+CREATE TABLE IF NOT EXISTS archive_collection_issues(
+ id bigserial PRIMARY KEY,run_id uuid NOT NULL REFERENCES archive_collection_runs(id),
+ code varchar(6) REFERENCES archive_stocks(code),date_from date NOT NULL,date_to date NOT NULL CHECK(date_to>=date_from),
+ category text NOT NULL CHECK(category IN (${ARCHIVE_FAILURE_CATEGORIES.map((v) => "'" + v + "'").join(',')})),
+ stage text NOT NULL CHECK(stage IN (${ARCHIVE_FAILURE_STAGES.map((v) => "'" + v + "'").join(',')})),
+ attempts integer NOT NULL CHECK(attempts BETWEEN 0 AND 3),retryable boolean NOT NULL,
+ http_status integer CHECK(http_status BETWEEN 100 AND 599),observed_at timestamptz NOT NULL DEFAULT now(),
+ CHECK(code IS NULL OR code ~ '^[0-9A-Z]{6}$')
+);
+CREATE INDEX IF NOT EXISTS archive_issues_run_cursor ON archive_collection_issues(run_id,id);
+INSERT INTO archive_schema_versions(version) VALUES(3) ON CONFLICT DO NOTHING;
 `;

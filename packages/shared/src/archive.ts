@@ -49,3 +49,50 @@ export type ArchiveCollectionStatus = {
   latestStoredDate: string | null;
   lastCollectedAt: string | null;
 };
+
+export const ARCHIVE_FAILURE_CATEGORIES = [
+  'network',
+  'timeout',
+  'rate_limit',
+  'upstream_unavailable',
+  'authentication',
+  'invalid_response',
+  'business_unknown',
+  'database',
+  'configuration',
+  'empty_result',
+  'unknown',
+  'cancelled',
+] as const;
+export const ARCHIVE_FAILURE_STAGES = [
+  'token',
+  'fetch',
+  'normalize',
+  'write',
+] as const;
+export type ArchiveFailureCategory =
+  (typeof ARCHIVE_FAILURE_CATEGORIES)[number];
+export type ArchiveFailureStage = (typeof ARCHIVE_FAILURE_STAGES)[number];
+export type ArchiveCollectionIssue = {
+  id: string;
+  code: string | null;
+  dateFrom: string;
+  dateTo: string;
+  category: ArchiveFailureCategory;
+  stage: ArchiveFailureStage;
+  attempts: number;
+  retryable: boolean;
+  httpStatus: number | null;
+  observedAt: string;
+};
+export type ArchiveDiagnosisPage = {
+  source: 'kis' | 'fixture';
+  runId: string;
+  status: string;
+  diagnosticsVersion: number;
+  targetCount: number;
+  legacyUnknown: { category: 'unknown'; failedCodes: string[] } | null;
+  items: ArchiveCollectionIssue[];
+  total: number;
+  nextCursor: string | null;
+};
