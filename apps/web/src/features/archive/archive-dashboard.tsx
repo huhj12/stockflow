@@ -1,4 +1,5 @@
 'use client';
+import { ArchiveCollectionStatusPanel } from './archive-collection-status';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -418,6 +419,7 @@ function ArchiveWorkspace({
           공개 Mock 화면으로 이동
         </Link>
       </header>
+      <ArchiveCollectionStatusPanel />
       {libraryStatus !== 'ready' ? (
         <p role="status" className="portfolio-error">
           {libraryStatus === 'error'

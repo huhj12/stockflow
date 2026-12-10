@@ -67,6 +67,38 @@ createServer((req, res) => {
     'Basic ' + Buffer.from('stockflow:fixture-ui-only').toString('base64')
   )
     return send(401, { message: 'Unauthorized' });
+  if (url.pathname === '/api/archive/collection-status')
+    return send(200, {
+      source: 'kis',
+      exchange: 'KRX',
+      adjusted: false,
+      scope: 'stored-archive',
+      checkedAt: '2026-11-27T10:20:00Z',
+      latestRun: {
+        status: 'partial',
+        dateFrom: '2026-11-01',
+        dateTo: '2026-11-27',
+        startedAt: '2026-11-27T10:00:00Z',
+        finishedAt: '2026-11-27T10:10:00Z',
+        attempted: 30,
+        succeeded: 29,
+        rowsWritten: 580,
+        failedCount: 1,
+      },
+      lastSuccessfulRun: {
+        status: 'success',
+        dateFrom: '2026-11-01',
+        dateTo: '2026-11-26',
+        startedAt: '2026-11-26T10:00:00Z',
+        finishedAt: '2026-11-26T10:10:00Z',
+        attempted: 30,
+        succeeded: 30,
+        rowsWritten: 600,
+        failedCount: 0,
+      },
+      latestStoredDate: '2026-11-27',
+      lastCollectedAt: '2026-11-27T10:10:00Z',
+    });
   if (url.pathname === '/api/archive/stocks') {
     const query = url.searchParams.get('query') ?? '';
     const market = url.searchParams.get('market');

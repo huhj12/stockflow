@@ -8,6 +8,7 @@ test('requires authentication on the page and every data handler', async ({
   for (const path of [
     '/archive',
     '/archive/data/stocks',
+    '/archive/data/collection-status',
     '/archive/data/stocks/005930/candles',
   ]) {
     const response = await request.get(path);

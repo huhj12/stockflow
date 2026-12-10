@@ -1,3 +1,4 @@
+import { parseCollectionStatus } from './collection-status';
 import type {
   StockCandle,
   ArchiveCatalogStock,
@@ -125,4 +126,10 @@ export async function fetchArchiveDetail(
   )
     throw new Error('Unexpected archive source');
   return { candles: archiveCandles(history.items), quote };
+}
+
+export async function fetchArchiveCollectionStatus(signal: AbortSignal) {
+  return parseCollectionStatus(
+    await read<unknown>('collection-status', signal),
+  );
 }

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Controller,
   Get,
+  Header,
   Inject,
   NotFoundException,
   Param,
@@ -16,7 +17,11 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { isArchiveStockCode, ARCHIVE_CODE_PATTERN } from '@stockflow/shared';
+import {
+  isArchiveStockCode,
+  ARCHIVE_CODE_PATTERN,
+  ARCHIVE_COLLECTION_STATUSES,
+} from '@stockflow/shared';
 import { ArchiveRepository } from './archive.repository';
 import { ArchiveGuard } from './archive-auth';
 import { closedDate, dateWindows, shiftDate, validDate } from './config';
@@ -32,6 +37,23 @@ function code(value: string) {
     );
   return value;
 }
+const collectionRunSchema = {
+  type: 'object' as const,
+  properties: {
+    status: {
+      type: 'string',
+      enum: [...ARCHIVE_COLLECTION_STATUSES],
+    },
+    dateFrom: { type: 'string', format: 'date' },
+    dateTo: { type: 'string', format: 'date' },
+    startedAt: { type: 'string', format: 'date-time' },
+    finishedAt: { type: 'string', format: 'date-time', nullable: true },
+    attempted: { type: 'integer', minimum: 0 },
+    succeeded: { type: 'integer', minimum: 0 },
+    rowsWritten: { type: 'integer', minimum: 0 },
+    failedCount: { type: 'integer', minimum: 0 },
+  },
+};
 const candleSchema = {
   type: 'object' as const,
   properties: {
@@ -267,6 +289,39 @@ export class ArchiveController {
       kind: 'daily-close',
       ...row,
     };
+  }
+  @Get('collection-status')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary:
+      '개인 KIS 수집 기록과 DB 전체 저장 기준일 (실시간·거래일 누락 판정 아님)',
+  })
+  @ApiQuery({ name: 'source', required: false, enum: ['kis'] })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: 'object',
+      properties: {
+        source: { type: 'string', enum: ['kis'] },
+        exchange: { type: 'string', enum: ['KRX'] },
+        adjusted: { type: 'boolean', enum: [false] },
+        scope: { type: 'string', enum: ['stored-archive'] },
+        checkedAt: { type: 'string', format: 'date-time' },
+        latestRun: { ...collectionRunSchema, nullable: true },
+        lastSuccessfulRun: { ...collectionRunSchema, nullable: true },
+        latestStoredDate: { type: 'string', format: 'date', nullable: true },
+        lastCollectedAt: {
+          type: 'string',
+          format: 'date-time',
+          nullable: true,
+        },
+      },
+    },
+  })
+  collectionStatus(@Query('source') inputSource: unknown) {
+    if (source(inputSource) !== 'kis')
+      throw new BadRequestException('Collection status supports kis only');
+    return this.repo.collectionStatus();
   }
   @Get('collection-runs')
   @ApiOperation({ summary: '최근 수집 실행 50건 확인 (개인 관리자)' })
