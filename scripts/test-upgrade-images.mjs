@@ -60,17 +60,10 @@ function inspect(image) {
 }
 function run(name, image, args = []) {
   assert.ok(name.startsWith(prefix + '-'));
-  docker([
-    'run',
-    '--detach',
-    '--name',
-    name,
-    '--network',
-    network,
-    ...args,
-    image,
-  ]);
+  docker(['create', '--name', name, '--network', network, ...args, image]);
   owned.add(name);
+  // Track successful creation before startup, which may fail independently.
+  docker(['start', name]);
 }
 function remove(name) {
   if (owned.has(name)) {
