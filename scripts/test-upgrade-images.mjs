@@ -5,6 +5,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { verifyPrivateDeployment } from './smoke-private-deployment.mjs';
+import { assessRollbackData } from './rollback-data-policy.mjs';
+import { captureRollbackSnapshot } from './capture-rollback-snapshot.mjs';
 const report = new URL(
   '../test-results/upgrade-images-result.json',
   import.meta.url,
@@ -133,6 +135,30 @@ function cli(image, db, command) {
       command,
     ],
     { allowed: command === 'check' ? [0, 1] : [0] },
+  );
+}
+function rollbackSnapshot(db) {
+  return captureRollbackSnapshot(
+    (sql) =>
+      docker(
+        [
+          'exec',
+          '-i',
+          db,
+          'psql',
+          '-X',
+          '-q',
+          '-t',
+          '-A',
+          '-v',
+          'ON_ERROR_STOP=1',
+          '-U',
+          dbUser,
+          '-d',
+          dbName,
+        ],
+        { input: sql },
+      ).text,
   );
 }
 function fingerprint(db) {
@@ -326,6 +352,11 @@ try {
     primary,
     `INSERT INTO archive_daily_candles(code,exchange,trade_date,adjusted,open,high,low,close,volume,source) SELECT '005930','KRX','2026-11-25'::date+n,false,100,120,90,110,100,'kis' FROM generate_series(0,2)n; INSERT INTO archive_collection_runs(id,source,status,date_from,date_to,failure_codes) VALUES('11111111-1111-4111-8111-111111111111','kis','failed','2026-11-25','2026-11-27',ARRAY['005930']);`,
   );
+  query(
+    primary,
+    "CREATE TABLE public.upgrade_user_extension(id integer PRIMARY KEY, note text NOT NULL); INSERT INTO public.upgrade_user_extension VALUES(1,'fixture');",
+  );
+  const backupSnapshot = rollbackSnapshot(primary);
   const before = fingerprint(primary);
   phase = 'v2 backup and disposable restore';
   const dump = docker(
@@ -365,6 +396,7 @@ try {
     JSON.parse(cli(images.baselineApi, restored, 'check').text).compatible,
     true,
   );
+  const restoredSnapshot = rollbackSnapshot(restored);
   phase = 'candidate readonly preflight';
   const incompatible = cli(images.candidateApi, primary, 'check');
   assert.equal(incompatible.status, 1);
@@ -384,6 +416,7 @@ try {
     query(primary, 'SELECT count(*) FROM archive_recovery_claims'),
     '0',
   );
+  const migrationSnapshot = rollbackSnapshot(primary);
   phase = 'candidate keyless readonly recovery plan';
   const plan = JSON.parse(
     docker([
@@ -416,6 +449,16 @@ try {
   assert.equal(JSON.parse(rejectedOldCheck.text).latestVersion, 4);
   assert.deepEqual(fingerprint(primary), before);
   removePair();
+  phase = 'write-free rollback data gate';
+  const evidence = {
+    backup: backupSnapshot,
+    restored: restoredSnapshot,
+    baseline: migrationSnapshot,
+    current: rollbackSnapshot(primary),
+  };
+  const writeFreeDecision = assessRollbackData(evidence);
+  assert.equal(writeFreeDecision.decision, 'data-matches-write-frozen-window');
+  assert.equal(writeFreeDecision.authorizesCutover, false);
   phase = 'baseline pair routed to restored v2 clone';
   const rollback = await pair(images.baselineApi, images.baselineWeb, restored);
   assert.equal(
@@ -423,6 +466,42 @@ try {
     true,
   );
   assert.deepEqual(fingerprint(restored), before);
+  removePair();
+  phase = 'post-backup same-count price update blocks rollback';
+  query(
+    primary,
+    "UPDATE archive_daily_candles SET close=close+1 WHERE code='005930';",
+  );
+  const updatedSnapshot = rollbackSnapshot(primary);
+  assert.equal(
+    updatedSnapshot.tables.find((t) => t.table === 'archive_daily_candles')
+      .rows,
+    migrationSnapshot.tables.find((t) => t.table === 'archive_daily_candles')
+      .rows,
+  );
+  assert.equal(
+    assessRollbackData({ ...evidence, current: updatedSnapshot }).reason,
+    'post-backup-change',
+  );
+  phase = 'post-backup diagnostics and claim preserved without rollback';
+  query(
+    primary,
+    "BEGIN; INSERT INTO archive_collection_runs(id,source,status,date_from,date_to,diagnostics_version) VALUES('22222222-2222-4222-8222-222222222222','kis','interrupted','2026-11-25','2026-11-27',3); INSERT INTO archive_collection_targets(run_id,code) VALUES('22222222-2222-4222-8222-222222222222','005930'); INSERT INTO archive_collection_issues(run_id,code,date_from,date_to,category,stage,attempts,retryable) VALUES('22222222-2222-4222-8222-222222222222','005930','2026-11-25','2026-11-27','unknown','fetch',1,false); INSERT INTO archive_recovery_claims(plan_hash,original_run_id,run_id) VALUES('" +
+      'a'.repeat(64) +
+      "','11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'); UPDATE public.upgrade_user_extension SET note='fixture-changed'; COMMIT;",
+  );
+  const changedSnapshot = rollbackSnapshot(primary);
+  const changedDecision = assessRollbackData({
+    ...evidence,
+    current: changedSnapshot,
+  });
+  assert.equal(changedDecision.reason, 'post-backup-change');
+  assert.deepEqual(rollbackSnapshot(primary), changedSnapshot);
+  assert.deepEqual(rollbackSnapshot(restored), restoredSnapshot);
+  assert.equal(
+    query(primary, 'SELECT count(*) FROM archive_recovery_claims'),
+    '1',
+  );
   result = {
     status: 'passed',
     runnerSource: (() => {
@@ -453,13 +532,21 @@ try {
       applicationContainersInternalOnly: true,
       loopbackGateway: true,
       operationalResourcesUsed: false,
-      originalRowsPreserved: true,
+      migrationPreservedOriginalRows: true,
       readonlyPreflight: true,
       keylessPlan: true,
       candidate,
       oldOnV4,
       oldPreflightRejectsV4: true,
       rollback,
+      rollbackDataGate: {
+        writeFree: writeFreeDecision.decision,
+        sameCountUpdateBlocked: true,
+        postBackupChangesBlocked: true,
+        claimPreserved: true,
+        restoredCloneUnchanged: true,
+        automaticCutover: false,
+      },
     },
     limitations: [
       'Synthetic data only. No operational DB/proxy/container was changed.',
