@@ -193,3 +193,19 @@
     display: inline-block;
   }
 }
+
+.archive-collection-status {
+  margin-top: 24px;
+}
+.archive-status-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+}
+.archive-status-facts dt {
+  color: #9eafc7;
+}
+.archive-status-facts dd {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}

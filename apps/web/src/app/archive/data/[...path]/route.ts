@@ -10,7 +10,7 @@ export async function GET(
 ) {
   const { path } = await context.params;
   const allowed =
-    (path.length === 1 && path[0] === 'stocks') ||
+    (path.length === 1 && ['stocks', 'collection-status'].includes(path[0])) ||
     (path.length === 2 &&
       path[0] === 'stocks' &&
       isArchiveStockCode(path[1])) ||

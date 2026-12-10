@@ -1,3 +1,4 @@
+import type { ArchiveCollectionStatus } from '@stockflow/shared';
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
 import type { Stock, ArchiveStockPage } from '@stockflow/shared';
@@ -207,6 +208,25 @@ export class ArchiveRepository implements OnModuleDestroy {
     return row
       ? { ...row, close: Number(row.close), volume: Number(row.volume) }
       : null;
+  }
+  async collectionStatus(): Promise<ArchiveCollectionStatus> {
+    const run = `jsonb_build_object(
+      'status',status,'dateFrom',date_from::text,'dateTo',date_to::text,
+      'startedAt',started_at,'finishedAt',finished_at,
+      'attempted',attempted,'succeeded',succeeded,'rowsWritten',rows_written,
+      'failedCount',cardinality(failure_codes))`;
+    // One SQL snapshot keeps run status and stored coverage consistent; never include fixture rows.
+    const result = await this.pool.query<ArchiveCollectionStatus>(`
+      SELECT 'kis' AS source, 'KRX' AS exchange, false AS adjusted,
+        'stored-archive' AS scope, to_jsonb(CURRENT_TIMESTAMP) AS "checkedAt",
+        (SELECT ${run} FROM archive_collection_runs WHERE source='kis'
+          ORDER BY started_at DESC,id DESC LIMIT 1) AS "latestRun",
+        (SELECT ${run} FROM archive_collection_runs WHERE source='kis' AND status='success'
+          ORDER BY started_at DESC,id DESC LIMIT 1) AS "lastSuccessfulRun",
+        max(trade_date)::text AS "latestStoredDate",to_jsonb(max(collected_at)) AS "lastCollectedAt"
+      FROM archive_daily_candles WHERE source='kis' AND exchange='KRX' AND adjusted=false
+    `);
+    return result.rows[0];
   }
   async runs() {
     return (

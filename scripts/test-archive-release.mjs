@@ -287,6 +287,7 @@ try {
     for (const path of [
       '/archive',
       '/archive/data/stocks',
+      '/archive/data/collection-status',
       '/archive/data/stocks/0139F0/candles',
     ])
       assert.equal((await anonymous.request.get(origin + path)).status(), 401);
@@ -310,6 +311,20 @@ try {
   page.setDefaultTimeout(15000);
   await page.clock.install({ time: new Date('2026-12-08T00:00:00Z') });
   await page.goto(origin + '/archive?code=0139F0');
+  const stateResponse = await context.request.get(
+    origin + '/archive/data/collection-status',
+  );
+  assert.equal(stateResponse.status(), 200);
+  assert.match(stateResponse.headers()['cache-control'], /no-store/);
+  const state = await stateResponse.json();
+  assert.equal(state.source, 'kis');
+  assert.equal(state.scope, 'stored-archive');
+  assert.ok(state.latestStoredDate);
+  const statePanel = page.getByRole('region', {
+    name: '수집 상태 및 저장 기준일',
+  });
+  await expect(statePanel.getByRole('definition')).toHaveCount(4);
+  await expect(statePanel.getByRole('alert')).toHaveCount(0);
   const detail = page.getByRole('region', { name: '저장 종목 상세' }),
     chart = page.getByRole('img', { name: '일봉 캔들 및 거래량 차트' });
   await expect(detail.getByRole('heading', { name: alpha.name })).toBeVisible();

@@ -134,3 +134,7 @@ ENABLE_PRIVATE_ARCHIVE_UI=1 및 서버 전용 PRIVATE_ARCHIVE_API_URL 설정 시
 ## DAY 22 릴리스 전 호환 검사
 
 API 관리 명령 check는 읽기 전용으로 v2 표식/최대 버전2, 기본 아카이브 테이블, master_as_of의 date 형식을 확인하고 미충족이면 종료1을 반환한다. 자동 마이그레이션·수집·시드·데이터 변경은 하지 않는다. 별도 loopback _test DB의 무작위 스키마에서 PostgreSQL→Nest→Next→브라우저 전체 연결과 v1 거부·명시적 v2 전환·기존 데이터 보존·API 재시작/재시도를 검증한다. CI는 비밀값 없는 증빙을 보관한다. [실제 계약과 한계](day22-release-check.md)를 따른다. 실제 운영 전환·운영 DB 변경·이전 이미지 롤백·PR 병합은 별도다.
+
+## DAY 24 수집 상태 조회
+
+인증된 GET /api/archive/collection-status와 개인 BFF /archive/data/collection-status는 KIS·KRX 원주가의 최근 실행/마지막 성공 및 DB 전체 저장 기준일을 반환한다. source는 생략/kis만 허용한다. 최신 저장 날짜·수집 시각·실행 요청 구간은 독립적이며 전체 종목의 완전성·프로세스 생존·거래일 누락을 판정하지 않는다. 조회 실패·재시도·이전 응답 안내·빈 상태·KST·모바일·취소 처리를 제공한다. [전체 필드와 한계](day24-collection-status.md)를 따른다.

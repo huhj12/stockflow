@@ -89,3 +89,7 @@ Next.js/NestJS/npm workspaces, shared Stock·StockCandle, TanStack Query, Zustan
 ## DAY 22 진행 기록 (2026-12-08)
 
 [릴리스 후보 점검](day22-release-check.md)을 추가했다. 별도 PostgreSQL과 실제 Nest·Next·브라우저를 연결해 합성 데이터로 호환성과 재시작 복구를 검증하며, 자동 변경 없는 스키마 check와 CI 증빙을 제공한다. 운영 마이그레이션·배포·실제 이미지 롤백·PR 병합은 미실행이다. 이후 운영 반영은 의존 PR 정리와 최종 후보/전환 범위 확정 후 진행한다.
+
+## DAY 24 진행 기록 (2026-12-10)
+
+개인 워크스페이스의 수집 기록·마지막 성공·DB 전체 저장 기준일 표시를 추가한다. [계약과 한계](day24-collection-status.md)를 따른다. 수집·휴장일·생존 여부를 추정하거나 실행하지 않으며 기존 운영 DAY 23은 유지한다. 후속은 운영 수집 실패 원인 분류와 재수집 지원 범위를 먼저 설계한다.
