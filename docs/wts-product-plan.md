@@ -93,3 +93,7 @@ Next.js/NestJS/npm workspaces, shared Stock·StockCandle, TanStack Query, Zustan
 ## DAY 24 진행 기록 (2026-12-10)
 
 개인 워크스페이스의 수집 기록·마지막 성공·DB 전체 저장 기준일 표시를 추가한다. [계약과 한계](day24-collection-status.md)를 따른다. 수집·휴장일·생존 여부를 추정하거나 실행하지 않으며 기존 운영 DAY 23은 유지한다. 후속은 운영 수집 실패 원인 분류와 재수집 지원 범위를 먼저 설계한다.
+
+## DAY 25 설계 기록 (2026-12-10)
+
+[실패 진단·복구 설계](day25-recovery-design.md)를 정리했다. DAY 26 오류 분류/재시도 → DAY 27 진단 저장/조회 → DAY 28 재수집 계획/적용 순서다. 모두 후속 구현이며 공개 WTS·운영 수집의 실행 동작은 유지한다.

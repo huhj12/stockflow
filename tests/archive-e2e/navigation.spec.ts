@@ -195,9 +195,15 @@ test('preserves an unfinished search when selecting another stock', async ({
   await page.clock.fastForward(300);
   await expect(page).toHaveURL(/query=SK&code=000660/);
   await expect(input).toHaveValue('SK');
-  await expect(
-    detail(page).getByRole('heading', { name: 'SK하이닉스' }),
-  ).toBeVisible();
+  // The paused clock also controls TanStack Query's notification timer.
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(50);
+      return detail(page)
+        .getByRole('heading', { name: 'SK하이닉스' })
+        .isVisible();
+    })
+    .toBe(true);
 });
 test('reopens the same selected stock from the mobile list without adding history', async ({
   page,

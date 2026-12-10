@@ -138,3 +138,7 @@ API 관리 명령 check는 읽기 전용으로 v2 표식/최대 버전2, 기본 
 ## DAY 24 수집 상태 조회
 
 인증된 GET /api/archive/collection-status와 개인 BFF /archive/data/collection-status는 KIS·KRX 원주가의 최근 실행/마지막 성공 및 DB 전체 저장 기준일을 반환한다. source는 생략/kis만 허용한다. 최신 저장 날짜·수집 시각·실행 요청 구간은 독립적이며 전체 종목의 완전성·프로세스 생존·거래일 누락을 판정하지 않는다. 조회 실패·재시도·이전 응답 안내·빈 상태·KST·모바일·취소 처리를 제공한다. [전체 필드와 한계](day24-collection-status.md)를 따른다.
+
+## DAY 25 후속 설계 (미구현)
+
+[수집 복구 설계](day25-recovery-design.md)를 따른다. 과거 실패는 unknown으로 보존하며 원인을 추정하지 않는다. 안전한 오류 분류와 추가형 진단 기록을 먼저 구현하고, 읽기 전용 계획과 별도 로컬 관리자 적용 명령을 분리한다. 기존 GET/Basic 조회 권한에 수집 실행 권한을 추가하지 않는다.
