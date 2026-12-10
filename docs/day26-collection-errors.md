@@ -13,3 +13,5 @@ collectDaily와 DailyProvider.daily의 선택 AbortSignal은 기존 호출과 �
 공유 tokenRequest는 한 호출자의 취소로 다른 대기자가 실패하지 않도록 독립된15초 제한으로 완료된다. 취소한 대기자는 즉시 반환하고 늦게 도착한 성공/실패도 소비한다. 발급 결과는 기존 메모리 토큰 캐시에만 남는다. CLI의 OS 종료 신호 연결과 DB 진단 저장·복구 명령은 아직 추가하지 않았다.
 
 검증은 fixture 키와 요청 함수·대기 함수 주입만 사용한다. 실제 KIS 호출은 없다. 유형별 횟수·대기 상한·Retry-After·취소·늦은 거부·비밀 sentinel·DB 오류 후 재조회 없음·토큰 및 정규화 단계 구분을 검증한다. 기존 공개/개인 흐름은 CI에서 회귀한다.
+
+자동 리뷰의 본문 전송 오류 지적에 따라 body 읽기 실패(network)와 JSON.parse 실패(invalid_response)를 분리했다. HTTP200 스트림 중단 후 재시도 성공과 잘못된 JSON의 즉시 실패·원문 비노출을 회귀 검증한다.

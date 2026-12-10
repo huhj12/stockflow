@@ -128,12 +128,18 @@ export class KisClient implements DailyProvider {
         stage,
         retryAfter(response.headers.get('retry-after')),
       );
-    let body: unknown;
+    let text: string;
     try {
-      body = await abortable(response.json(), requestSignal);
+      text = await abortable(response.text(), requestSignal);
     } catch {
       checkCancellation(signal);
       if (timeout.aborted) throw new CollectionError('timeout', stage);
+      throw new CollectionError('network', stage);
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
       throw new CollectionError('invalid_response', stage);
     }
     if (!record(body)) throw new CollectionError('invalid_response', stage);

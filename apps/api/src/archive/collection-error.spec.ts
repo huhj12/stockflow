@@ -279,3 +279,56 @@ describe('request deadline and normalized response', () => {
     expect(retryAfter('-1')).toBeUndefined();
   });
 });
+
+describe('body transport versus JSON syntax', () => {
+  it('retries a broken HTTP-200 body stream using the cached token', async () => {
+    let quotes = 0;
+    const request: typeof fetch = async (input) => {
+      if (String(input).endsWith('tokenP'))
+        return Response.json({
+          access_token: 'fixture-token',
+          access_token_token_expired: '2099-01-01 00:00:00',
+        });
+      quotes++;
+      if (quotes === 1)
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(new TextEncoder().encode('{'));
+              c.error(new TypeError('SECRET_SENTINEL'));
+            },
+          }),
+        );
+      return Response.json({ rt_cd: '0', output2: [] });
+    };
+    const client = new KisClient('fixture', 'fixture', request, async () => {});
+    expect(
+      await withCollectionRetry(
+        () => client.daily('005930', '2026-11-24', '2026-11-24'),
+        { wait: async () => {} },
+      ),
+    ).toEqual([]);
+    expect(quotes).toBe(2);
+  });
+  it('does not retry syntactically invalid JSON', async () => {
+    const request = vi.fn(async () => new Response('{SECRET_SENTINEL'));
+    try {
+      await withCollectionRetry(() =>
+        new KisClient('fixture', 'fixture', request, async () => {}).daily(
+          '005930',
+          '2026-11-24',
+          '2026-11-24',
+        ),
+      );
+      throw Error('Expected rejection');
+    } catch (e) {
+      expect(e).toMatchObject({
+        category: 'invalid_response',
+        stage: 'token',
+        attempts: 1,
+      });
+      expect(String(e) + JSON.stringify(e)).not.toContain('SECRET_SENTINEL');
+    }
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+});
