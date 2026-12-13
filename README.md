@@ -194,3 +194,15 @@ DAY 15 개인 서버에서 삼성전자 실제 KIS 일봉 60개 저장·중복 �
 ## DAY 28 재수집 계획·관리자 적용
 
 [계획/적용 CLI와 v4 계약](docs/day28-recovery.md)을 추가했다. 키·네트워크 없이 계획을 검토하고 별도 hash 확인·적용 플래그로 실행한다. 운영 적용·실제 KIS 재수집은 별도이며 이번 검증은 합성 provider만 사용한다. `npm run test:recovery`는 loopback `_test` DB에서 검증한다.
+
+## DAY29 운영 반영 준비
+
+[백업·이미지 이행·롤백 검증](docs/day29-release-readiness.md)을 추가했다. `npm run test:upgrade:images`는 명시한 구·신 이미지와 합성 DB만 사용한다. 실제 운영 백업/일회용 복원과 읽기 전용 사전 검사는 확인했으며 운영 서버·DB 이행은 미실행이다. 구 check의 v4 거부와 복원 DB 롤백의 데이터 대사 조건을 함께 검토한다.
+
+## DAY 30 데이터 보존과 롤백 기준
+
+[쓰기가 없는 전환 구간과 데이터 비교](docs/day30-rollback-data-policy.md)를 정의했다. 기존 이미지 리허설에서 같은 행 수의 가격 갱신·진단·claim·사용자 확장 변경을 감지해 과거 DB 전환을 차단한다. 비교 성공은 운영 변경 허가가 아니며 실제 서버 교체는 별도 승인 범위다.
+
+## DAY 31 운영 반영
+
+[승인된 운영 전환 결과](docs/day31-production-rollout.md)에 따라 main19a5bf5 앱과 DB v4를 기존 데스크톱 운영 경로에 적용했다. 공개 http://localhost/ 및 개인 http://localhost:4500/archive를 유지하며 데이터·인증·수집/백업 일정을 보존했다. 외부 공개나 실제 실시간/주문 연동은 추가하지 않았다.
