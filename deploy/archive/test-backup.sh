@@ -70,4 +70,7 @@ bash "$ops_dir/backup.sh"
 [[ ! -e "$ARCHIVE_BACKUP_DIR/$old.sha256" && ! -e "$ARCHIVE_BACKUP_DIR/$old.dump" && ! -e "$ARCHIVE_BACKUP_DIR/$old.manifest.jsonl" ]]
 [[ -f "$ARCHIVE_BACKUP_DIR/$base.sha256" && -f "$ARCHIVE_BACKUP_DIR/keep.txt" ]]
 bash "$ops_dir/restore-check.sh"
+# The read-only health command must accept an actual completed PostgreSQL bundle.
+node "$ops_dir/../../scripts/check-backup-status.mjs" --directory="$ARCHIVE_BACKUP_DIR"
+
 echo 'Backup integration passed: consistent snapshot, concurrent writes, restore fingerprints, permissions, lock, corruption rejection, failed-dump cleanup and retention'

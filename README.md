@@ -206,3 +206,7 @@ DAY 15 개인 서버에서 삼성전자 실제 KIS 일봉 60개 저장·중복 �
 ## DAY 31 운영 반영
 
 [승인된 운영 전환 결과](docs/day31-production-rollout.md)에 따라 main19a5bf5 앱과 DB v4를 기존 데스크톱 운영 경로에 적용했다. 공개 http://localhost/ 및 개인 http://localhost:4500/archive를 유지하며 데이터·인증·수집/백업 일정을 보존했다. 외부 공개나 실제 실시간/주문 연동은 추가하지 않았다.
+
+## DAY 32 API 캐시·백업 상태
+
+[운영 보완 기록](docs/day32-operations-hardening.md)에 개인 조회 API의 성공·오류 응답 캐시 제한과 주말 PC 종료에 따른 백업 미실행 원인을 정리했다. `npm run backup:status -- --directory=/var/backups/stockflow`는 Node가 있는 운영 호스트에서 완료 묶음의 체크섬과 나이를 읽기 전용으로 확인한다. 체크섬 정상/36시간 이내는0, 오래됨·누락·무결성 문제는1, 검사 불가는2다. 운영 배포·백업 자동 보완·예약 변경은 별도다.
