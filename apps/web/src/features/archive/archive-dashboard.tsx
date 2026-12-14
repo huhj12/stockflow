@@ -381,6 +381,11 @@ function ArchiveWorkspace({
   if (panel.code !== code) setPanel({ code, pane: code ? 'detail' : 'list' });
   const pane = panel.pane;
   const previousCode = useRef(code);
+  const [diagnosisSelection, setDiagnosisSelection] = useState(0);
+  useEffect(() => {
+    if (diagnosisSelection > 0)
+      document.getElementById('archive-detail')?.focus();
+  }, [diagnosisSelection]);
   const stocks = useInfiniteQuery({
     queryKey: ['private-archive', 'stock-pages', query, market],
     initialPageParam: null as string | null,
@@ -421,7 +426,15 @@ function ArchiveWorkspace({
         </Link>
       </header>
       <ArchiveCollectionStatusPanel />
-      <ArchiveCollectionHistoryPanel />
+      <ArchiveCollectionHistoryPanel
+        selectedCode={code}
+        onSelect={(next) => {
+          navigate({ code: next });
+          setPanel({ code: next, pane: 'detail' });
+          // Focus after React commits the mobile pane, including reselecting the same code.
+          setDiagnosisSelection((value) => value + 1);
+        }}
+      />
       {libraryStatus !== 'ready' ? (
         <p role="status" className="portfolio-error">
           {libraryStatus === 'error'

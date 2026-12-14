@@ -97,3 +97,7 @@ Next.js/NestJS/npm workspaces, shared Stock·StockCandle, TanStack Query, Zustan
 ## DAY 25 설계 기록 (2026-12-10)
 
 [실패 진단·복구 설계](day25-recovery-design.md)를 정리했다. DAY 26 오류 분류/재시도 → DAY 27 진단 저장/조회 → DAY 28 재수집 계획/적용 순서다. 모두 후속 구현이며 공개 WTS·운영 수집의 실행 동작은 유지한다.
+
+## DAY 34 진단과 종목 분석 연결
+
+[진단에서 종목 분석 이동](day34-diagnosis-stock-navigation.md)에 따라 대상·실패 종목을 기존 개인 상세 화면으로 연결한다. 검색·시장·차트 기간과 진단 실행 선택을 유지하며 키보드/모바일 포커스를 지원한다. 실행·재수집 API는 추가하지 않고 운영 반영은 별도다.
