@@ -17,3 +17,6 @@ export type {
   ArchiveCollectionIssue,
   ArchiveDiagnosisPage,
 } from './archive';
+
+export { isArchiveRunId } from './archive';
+export type { ArchiveCollectionRunRecord, ArchiveTargetPage } from './archive';

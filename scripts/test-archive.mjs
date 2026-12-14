@@ -662,6 +662,29 @@ try {
     ).status,
     400,
   );
+  await repo.pool.query(
+    "INSERT INTO archive_collection_runs(id,source,status,date_from,date_to,started_at) SELECT gen_random_uuid(),'fixture','failed','2026-11-01','2026-11-27','2099-01-01'::timestamptz+n*interval '1 second' FROM generate_series(1,51)n",
+  );
+  const filteredRuns = await fetch(
+    base + '/api/archive/collection-runs?source=kis',
+    { headers },
+  );
+  assert.equal(filteredRuns.status, 200);
+  const kisRuns = await filteredRuns.json();
+  assert.equal(kisRuns.length, 50);
+  assert.ok(
+    kisRuns.every((r) => r.source === 'kis' && Number.isInteger(r.failedCount)),
+  );
+  const defaultRuns = await (
+    await fetch(base + '/api/archive/collection-runs', { headers })
+  ).json();
+  assert.ok(defaultRuns.every((r) => r.source === 'fixture'));
+  for (const query of ['source=bad', 'source=kis&source=fixture'])
+    assert.equal(
+      (await fetch(base + '/api/archive/collection-runs?' + query, { headers }))
+        .status,
+      400,
+    );
   console.log(
     'Archive PostgreSQL integration passed: migration, upsert, rollback, source separation, lock, partial/empty/interrupted runs, private API and OpenAPI',
   );

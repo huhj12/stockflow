@@ -170,3 +170,7 @@ API 관리 명령 check는 읽기 전용으로 v2 표식/최대 버전2, 기본 
 ## DAY 32 운영 보완
 
 [계약](day32-operations-hardening.md)에 따라 ArchiveGuard는 인증 전 private,no-store를 적용해 기존 개인 조회의 성공/401/400/404/500 응답을 보호한다. 공개 응답·기존 인증/본문 계약은 유지한다. backup:status는 최신 완료 묶음의 dump/manifest 체크섬과 UTC 나이를 점검하고 stale 등을 구분한다. 백업/복원/일정 변경을 자동 수행하지 않는다.
+
+## DAY 33 개인 진단 화면
+
+[계약](day33-collection-diagnosis-ui.md)에 따라 개인 이력/대상/진단 GET BFF를 허용한다. 기존 collection-runs는 선택적 source 필터와 failedCount를 추가하고 기본 최근50 관리자 계약을 유지한다. BFF는 KIS를 강제하고 필요한 필드만 전달한다. bigint/코드 커서·과거 unknown·스냅샷 없음·취소·캐시 이전 결과를 구분하며 실행/재수집·브라우저 영속 저장은 추가하지 않는다.

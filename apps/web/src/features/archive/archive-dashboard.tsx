@@ -1,4 +1,5 @@
 'use client';
+import { ArchiveCollectionHistoryPanel } from './archive-collection-history';
 import { ArchiveCollectionStatusPanel } from './archive-collection-status';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -420,6 +421,7 @@ function ArchiveWorkspace({
         </Link>
       </header>
       <ArchiveCollectionStatusPanel />
+      <ArchiveCollectionHistoryPanel />
       {libraryStatus !== 'ready' ? (
         <p role="status" className="portfolio-error">
           {libraryStatus === 'error'
