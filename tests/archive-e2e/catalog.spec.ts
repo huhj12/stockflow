@@ -71,6 +71,17 @@ test('restores an alphanumeric stock, chart and private favorites after reload',
   await detail.getByText('종목 메타데이터·저장 범위').click();
   await expect(detail).toContainText('2026-11-27');
   await detail.getByRole('button', { name: '개인 관심종목 등록' }).click();
+  // Favorites are persisted under an asynchronous cross-tab lock; reload after the durable write.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(
+            localStorage.getItem('stockflow.archive.library.v1') ?? 'null',
+          )?.favorites ?? [],
+      ),
+    )
+    .toEqual(['0139F0']);
   await page.reload();
   const panel = page.getByRole('complementary', { name: '개인 패널' });
   await expect(
@@ -78,15 +89,7 @@ test('restores an alphanumeric stock, chart and private favorites after reload',
       .getByRole('region', { name: '개인 관심종목' })
       .getByRole('button', { name: /영문코드 테스트종목/ }),
   ).toBeVisible();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          JSON.parse(localStorage.getItem('stockflow.archive.library.v1')!)
-            .favorites,
-      ),
-    )
-    .toEqual(['0139F0']);
+
   await page
     .getByRole('searchbox', { name: '종목명 또는 종목코드' })
     .fill('0139f0');
