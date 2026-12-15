@@ -39,7 +39,31 @@ function QueryNotice({
     </>
   );
 }
-function RunDiagnosis({ run }: { run: ArchiveCollectionRunRecord }) {
+type StockSelection = {
+  selectedCode: string;
+  onSelect: (code: string) => void;
+};
+function DiagnosisStockButton({
+  code,
+  selectedCode,
+  onSelect,
+}: StockSelection & { code: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={code + ' 저장 종목 분석'}
+      aria-pressed={selectedCode === code}
+      aria-controls="archive-detail"
+      onClick={() => onSelect(code)}
+    >
+      {code}
+    </button>
+  );
+}
+function RunDiagnosis({
+  run,
+  ...selection
+}: StockSelection & { run: ArchiveCollectionRunRecord }) {
   const issues = useInfiniteQuery({
     queryKey: ['private-archive', 'collection-issues', run.id],
     initialPageParam: '0',
@@ -84,7 +108,7 @@ function RunDiagnosis({ run }: { run: ArchiveCollectionRunRecord }) {
   const allIssues = issues.data?.pages.flatMap((p) => p.items) ?? [],
     codes = targets.data?.pages.flatMap((p) => p.items) ?? [];
   return (
-    <div id="archive-run-diagnosis" className="archive-diagnosis">
+    <div className="archive-diagnosis">
       <h3>선택한 수집 실행</h3>
       <p>
         {archiveTime(run.started_at)} · {collectionStatusLabels[run.status]}
@@ -150,7 +174,9 @@ function RunDiagnosis({ run }: { run: ArchiveCollectionRunRecord }) {
             ) : null}
             <ul className="archive-target-codes">
               {codes.map((code) => (
-                <li key={code}>{code}</li>
+                <li key={code}>
+                  <DiagnosisStockButton code={code} {...selection} />
+                </li>
               ))}
             </ul>
           </>
@@ -194,9 +220,17 @@ function RunDiagnosis({ run }: { run: ArchiveCollectionRunRecord }) {
             {diagnosis.legacyUnknown ? (
               <p>
                 이전 기록: 실패 원인 분류가 없습니다. 기록된 실패 종목:{' '}
-                {Array.from(new Set(diagnosis.legacyUnknown.failedCodes)).join(
-                  ', ',
-                ) || '없음'}
+                {diagnosis.legacyUnknown.failedCodes.length === 0
+                  ? '없음'
+                  : Array.from(
+                      new Set(diagnosis.legacyUnknown.failedCodes),
+                    ).map((code) => (
+                      <DiagnosisStockButton
+                        key={code}
+                        code={code}
+                        {...selection}
+                      />
+                    ))}
                 .
               </p>
             ) : null}
@@ -215,8 +249,15 @@ function RunDiagnosis({ run }: { run: ArchiveCollectionRunRecord }) {
                 <li key={issue.id}>
                   <p>
                     <strong>
-                      {issue.code ?? '실행 전체'} ·{' '}
-                      {failureLabels[issue.category]}
+                      {issue.code ? (
+                        <DiagnosisStockButton
+                          code={issue.code}
+                          {...selection}
+                        />
+                      ) : (
+                        '실행 전체'
+                      )}{' '}
+                      · {failureLabels[issue.category]}
                     </strong>
                   </p>
                   <p>
@@ -258,7 +299,7 @@ function RunDiagnosis({ run }: { run: ArchiveCollectionRunRecord }) {
     </div>
   );
 }
-function CollectionHistory() {
+function CollectionHistory(selection: StockSelection) {
   const [selectedId, setSelectedId] = useState('');
   const history = useQuery({
     queryKey: ['private-archive', 'collection-runs'],
@@ -311,7 +352,7 @@ function CollectionHistory() {
       ) : null}
       <div id="archive-run-diagnosis">
         {selected ? (
-          <RunDiagnosis key={selected.id} run={selected} />
+          <RunDiagnosis key={selected.id} run={selected} {...selection} />
         ) : selectedId ? (
           <p role="status">
             선택한 실행이 최근 목록에 없습니다. 다른 실행을 선택해 주세요.
@@ -321,7 +362,7 @@ function CollectionHistory() {
     </div>
   );
 }
-export function ArchiveCollectionHistoryPanel() {
+export function ArchiveCollectionHistoryPanel(selection: StockSelection) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   return (
@@ -339,7 +380,8 @@ export function ArchiveCollectionHistoryPanel() {
     >
       <h2>수집 이력 및 실패 진단</h2>
       <p>
-        저장된 기록만 조회합니다. 이 화면에서 수집·재수집을 실행하지 않습니다.
+        저장된 기록만 조회합니다. 종목코드를 선택하면 저장 종목 분석으로
+        이동합니다. 수집·재수집은 실행하지 않습니다.
       </p>
       <button
         ref={toggle}
@@ -350,7 +392,7 @@ export function ArchiveCollectionHistoryPanel() {
         {open ? '수집 이력 닫기' : '수집 이력 열기'}
       </button>
       <div id="archive-collection-history" hidden={!open}>
-        {open ? <CollectionHistory /> : null}
+        {open ? <CollectionHistory {...selection} /> : null}
       </div>
     </section>
   );

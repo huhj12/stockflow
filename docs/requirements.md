@@ -174,3 +174,7 @@ API 관리 명령 check는 읽기 전용으로 v2 표식/최대 버전2, 기본 
 ## DAY 33 개인 진단 화면
 
 [계약](day33-collection-diagnosis-ui.md)에 따라 개인 이력/대상/진단 GET BFF를 허용한다. 기존 collection-runs는 선택적 source 필터와 failedCount를 추가하고 기본 최근50 관리자 계약을 유지한다. BFF는 KIS를 강제하고 필요한 필드만 전달한다. bigint/코드 커서·과거 unknown·스냅샷 없음·취소·캐시 이전 결과를 구분하며 실행/재수집·브라우저 영속 저장은 추가하지 않는다.
+
+## DAY 34 진단과 종목 분석 연결
+
+[계약](day34-diagnosis-stock-navigation.md)에 따라 대상·실패 종목을 기존 개인 상세 화면으로 연결한다. 검색·시장·차트 기간과 진단 실행 선택을 유지하며 키보드/모바일 포커스를 지원한다. 실행·재수집 API는 추가하지 않고 운영 반영은 별도다.
