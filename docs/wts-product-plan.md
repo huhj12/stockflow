@@ -101,3 +101,7 @@ Next.js/NestJS/npm workspaces, shared Stock·StockCandle, TanStack Query, Zustan
 ## DAY 34 진단과 종목 분석 연결
 
 [진단에서 종목 분석 이동](day34-diagnosis-stock-navigation.md)에 따라 대상·실패 종목을 기존 개인 상세 화면으로 연결한다. 검색·시장·차트 기간과 진단 실행 선택을 유지하며 키보드/모바일 포커스를 지원한다. 실행·재수집 API는 추가하지 않고 운영 반영은 별도다.
+
+## DAY 35 운영 반영 및 후속 계획
+
+[운영 반영 기록](day35-production-rollout.md)에 따라 main7b8ece4의 웹/API를 기존 공개·개인 진입점에 반영했다. 새 백업/일회용 복원과 실제 화면·진단·종목 이동 검증을 통과했고 schema4·데이터·인증·일정을 보존했다. 다음은 누락 백업 보완 설계이며 새 자동 예약은 미설치다.
