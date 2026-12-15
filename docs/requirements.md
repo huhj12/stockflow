@@ -166,3 +166,7 @@ API 관리 명령 check는 읽기 전용으로 v2 표식/최대 버전2, 기본 
 ## DAY 31 운영 상태
 
 [실제 전환 기록](day31-production-rollout.md)에 따라 main19a5bf5 기반 운영 웹/API와 schema4를 적용했다. 기존 데이터·개인 인증·loopback 경계·예약 일정을 보존했다. 공개는 Mock, 개인은 저장 일봉이며 실제 KIS 수동 수집/주문은 실행하지 않았다. 쓰기 재개 후 과거 DB로 자동 복귀하지 않는다.
+
+## DAY 32 운영 보완
+
+[계약](day32-operations-hardening.md)에 따라 ArchiveGuard는 인증 전 private,no-store를 적용해 기존 개인 조회의 성공/401/400/404/500 응답을 보호한다. 공개 응답·기존 인증/본문 계약은 유지한다. backup:status는 최신 완료 묶음의 dump/manifest 체크섬과 UTC 나이를 점검하고 stale 등을 구분한다. 백업/복원/일정 변경을 자동 수행하지 않는다.

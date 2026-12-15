@@ -429,6 +429,14 @@ try {
   assert.equal(spec.paths['/api/stocks'], undefined);
   assert.equal(spec.components.securitySchemes.basic.type, 'http');
   assert.equal((await fetch(base + '/api/docs/', { headers })).status, 200);
+  const runsResponse = await fetch(base + '/api/archive/collection-runs', {
+    headers,
+  });
+  assert.equal(runsResponse.status, 200);
+  assert.match(runsResponse.headers.get('cache-control'), /no-store/);
+  const rejectedRuns = await fetch(base + '/api/archive/collection-runs');
+  assert.equal(rejectedRuns.status, 401);
+  assert.match(rejectedRuns.headers.get('cache-control'), /no-store/);
   const statusPath = base + '/api/archive/collection-status';
   assert.equal((await fetch(statusPath)).status, 401);
   assert.equal(
