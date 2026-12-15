@@ -1,3 +1,7 @@
+import {
+  diagnosisRuns,
+  diagnosisFixture,
+} from './archive-diagnosis-fixture.mjs';
 // Test-only synthetic server. No credentials, KIS requests or operational database access.
 import { createServer } from 'node:http';
 const port = Number(process.env.ARCHIVE_UI_FIXTURE_PORT ?? 4551);
@@ -67,6 +71,20 @@ createServer((req, res) => {
     'Basic ' + Buffer.from('stockflow:fixture-ui-only').toString('base64')
   )
     return send(401, { message: 'Unauthorized' });
+  if (url.pathname === '/api/archive/collection-runs')
+    return send(200, diagnosisRuns);
+  const diagnosis = url.pathname.match(
+    /^\/api\/archive\/collection-runs\/([a-f0-9-]+)\/(issues|targets)$/i,
+  );
+  if (diagnosis) {
+    const result = diagnosisFixture(
+      diagnosis[1],
+      diagnosis[2],
+      url.searchParams.get('after') ?? '',
+      Number(url.searchParams.get('limit') ?? 50),
+    );
+    return send(result ? 200 : 404, result ?? {});
+  }
   if (url.pathname === '/api/archive/collection-status')
     return send(200, {
       source: 'kis',

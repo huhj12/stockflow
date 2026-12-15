@@ -1,4 +1,8 @@
-import type { ArchiveCollectionStatus } from '@stockflow/shared';
+import type {
+  ArchiveCollectionStatus,
+  ArchiveCollectionRunRecord,
+  ArchiveTargetPage,
+} from '@stockflow/shared';
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
 import type { Stock, ArchiveStockPage } from '@stockflow/shared';
@@ -264,7 +268,7 @@ export class ArchiveRepository implements OnModuleDestroy {
     limit = 50,
     after = '',
     source: 'kis' | 'fixture' = 'kis',
-  ) {
+  ): Promise<ArchiveTargetPage | undefined> {
     const { rows } = await this.pool.query(
       `
       WITH selected AS (SELECT id,diagnostics_version FROM archive_collection_runs WHERE id=$1 AND source=$4),
@@ -278,11 +282,23 @@ export class ArchiveRepository implements OnModuleDestroy {
     );
     return rows[0];
   }
-  async runs() {
-    return (
-      await this.pool.query(
-        'SELECT id,source,status,date_from::text,date_to::text,started_at,finished_at,attempted,succeeded,rows_written,failure_codes FROM archive_collection_runs ORDER BY started_at DESC LIMIT 50',
-      )
-    ).rows;
+  async runs(
+    source?: 'kis' | 'fixture',
+  ): Promise<ArchiveCollectionRunRecord[]> {
+    const { rows } = await this.pool.query<
+      Omit<ArchiveCollectionRunRecord, 'started_at' | 'finished_at'> & {
+        started_at: Date;
+        finished_at: Date | null;
+        failure_codes: string[];
+      }
+    >(
+      'SELECT id,source,status,date_from::text,date_to::text,started_at,finished_at,attempted,succeeded,rows_written,failure_codes,cardinality(failure_codes)::int AS "failedCount" FROM archive_collection_runs WHERE ($1::text IS NULL OR source=$1) ORDER BY started_at DESC,id DESC LIMIT 50',
+      [source ?? null],
+    );
+    return rows.map(({ started_at, finished_at, ...run }) => ({
+      ...run,
+      started_at: started_at.toISOString(),
+      finished_at: finished_at?.toISOString() ?? null,
+    }));
   }
 }

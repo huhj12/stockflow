@@ -1,3 +1,4 @@
+import { isArchiveRunId } from '@stockflow/shared';
 import type { PoolClient } from 'pg';
 import { CollectionError } from './collection-error';
 export function diagnosisPage(
@@ -6,11 +7,7 @@ export function diagnosisPage(
   after: unknown,
   targets = false,
 ) {
-  if (
-    typeof id !== 'string' ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
-  )
-    throw Error('Invalid run id');
+  if (!isArchiveRunId(id)) throw Error('Invalid run id');
   if (
     limit !== undefined &&
     (typeof limit !== 'string' || !/^([1-9][0-9]?|100)$/.test(limit))

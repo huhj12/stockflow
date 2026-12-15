@@ -112,7 +112,7 @@ test.describe('authenticated personal workspace', () => {
     await expect(page.getByText('102원', { exact: true })).toBeVisible();
   });
   test('blocks write and unrelated endpoints', async ({ request }) => {
-    expect((await request.get('/archive/data/collection-runs')).status()).toBe(
+    expect((await request.get('/archive/data/recovery-apply')).status()).toBe(
       404,
     );
     expect((await request.post('/archive/data/stocks')).status()).toBe(405);

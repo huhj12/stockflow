@@ -70,3 +70,5 @@ const kst = new Intl.DateTimeFormat('ko-KR', {
 export function archiveTime(value: string | null) {
   return value ? kst.format(new Date(value)) : '기록 없음';
 }
+
+export { date as isArchiveDate, time as isArchiveTime };

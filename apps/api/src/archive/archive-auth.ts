@@ -24,19 +24,19 @@ export function isArchiveAuthorized(header: unknown, password: string) {
 export class ArchiveGuard implements CanActivate {
   private readonly password = archivePassword();
   canActivate(context: ExecutionContext) {
+    const response = context.switchToHttp().getResponse<ServerResponse>();
+    // Apply before authentication and controller execution, including 401/4xx/5xx responses.
+    response.setHeader('Cache-Control', 'private, no-store');
     if (
       !isArchiveAuthorized(
         context.switchToHttp().getRequest().headers.authorization,
         this.password,
       )
     ) {
-      context
-        .switchToHttp()
-        .getResponse()
-        .setHeader(
-          'WWW-Authenticate',
-          'Basic realm="StockFlow private archive"',
-        );
+      response.setHeader(
+        'WWW-Authenticate',
+        'Basic realm="StockFlow private archive"',
+      );
       throw new UnauthorizedException();
     }
     return true;

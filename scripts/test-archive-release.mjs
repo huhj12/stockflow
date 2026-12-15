@@ -241,6 +241,26 @@ try {
   } finally {
     writer.release();
   }
+  const diagnosticRun = '33333333-3333-4333-8333-333333333333';
+  await repo.pool.query(
+    "INSERT INTO archive_collection_runs(id,source,status,date_from,date_to,finished_at,attempted,failure_codes,diagnostics_version) VALUES($1,'kis','failed','2026-11-01','2026-11-27',now(),1,ARRAY['0139F0'],3)",
+    [diagnosticRun],
+  );
+  await repo.pool.query(
+    "INSERT INTO archive_collection_targets(run_id,code) VALUES($1,'0139F0')",
+    [diagnosticRun],
+  );
+  await repo.pool.query(
+    "INSERT INTO archive_collection_issues(run_id,code,date_from,date_to,category,stage,attempts,retryable,http_status) VALUES($1,'0139F0','2026-11-01','2026-11-27','timeout','fetch',3,true,504)",
+    [diagnosticRun],
+  );
+  const diagnosisFingerprint = async () =>
+    (
+      await repo.pool.query(
+        "SELECT (SELECT md5(string_agg(row_to_json(r)::text,',' ORDER BY id)) FROM archive_collection_runs r) AS runs,(SELECT md5(string_agg(row_to_json(t)::text,',' ORDER BY run_id,code)) FROM archive_collection_targets t) AS targets,(SELECT md5(string_agg(row_to_json(i)::text,',' ORDER BY id)) FROM archive_collection_issues i) AS issues",
+      )
+    ).rows[0];
+  const diagnosisBefore = await diagnosisFingerprint();
   // source=kis exercises the real UI contract, but every row is synthetic in this disposable schema only.
   const baseline = await fingerprint();
   const apiOrigin = await startApi();
@@ -290,6 +310,9 @@ try {
       '/archive',
       '/archive/data/stocks',
       '/archive/data/collection-status',
+      '/archive/data/collection-runs',
+      '/archive/data/collection-runs/' + diagnosticRun + '/issues',
+      '/archive/data/collection-runs/' + diagnosticRun + '/targets',
       '/archive/data/stocks/0139F0/candles',
     ])
       assert.equal((await anonymous.request.get(origin + path)).status(), 401);
@@ -327,6 +350,23 @@ try {
   });
   await expect(statePanel.getByRole('definition')).toHaveCount(4);
   await expect(statePanel.getByRole('alert')).toHaveCount(0);
+  await page
+    .getByRole('button', { name: '수집 이력 열기', exact: true })
+    .click();
+  await page.getByLabel('수집 실행 선택').selectOption(diagnosticRun);
+  await expect(
+    page.getByRole('region', { name: '수집 대상 스냅샷' }),
+  ).toContainText('0139F0');
+  await expect(
+    page.getByRole('region', { name: '수집 실패 진단' }),
+  ).toContainText('요청 시간 초과');
+  await expect(
+    page.getByRole('region', { name: '수집 실패 진단' }),
+  ).toContainText('시도 3회');
+  await page
+    .getByRole('button', { name: '수집 이력 닫기', exact: true })
+    .click();
+  assert.deepEqual(await diagnosisFingerprint(), diagnosisBefore);
   const detail = page.getByRole('region', { name: '저장 종목 상세' }),
     chart = page.getByRole('img', { name: '일봉 캔들 및 거래량 차트' });
   await expect(detail.getByRole('heading', { name: alpha.name })).toBeVisible();
@@ -406,6 +446,7 @@ try {
     schemaBefore: JSON.parse(oldCheck.stdout),
     schemaAfter: JSON.parse(checked.stdout),
     checks: {
+      diagnosisReadOnly: true,
       migrationSeedRollback: true,
       unauthenticatedAccessRejected: true,
       alphanumericBrowserFlow: true,

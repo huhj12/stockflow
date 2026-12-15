@@ -133,3 +133,5 @@ export async function fetchArchiveCollectionStatus(signal: AbortSignal) {
     await read<unknown>('collection-status', signal),
   );
 }
+
+export { read as readArchive };

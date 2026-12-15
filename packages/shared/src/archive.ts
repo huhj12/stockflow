@@ -96,3 +96,32 @@ export type ArchiveDiagnosisPage = {
   total: number;
   nextCursor: string | null;
 };
+
+export function isArchiveRunId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      value,
+    )
+  );
+}
+// Existing list transport uses snake_case dates; keep the contract without exposing failure_codes in the BFF.
+export type ArchiveCollectionRunRecord = Pick<
+  ArchiveCollectionRun,
+  'status' | 'attempted' | 'succeeded' | 'failedCount'
+> & {
+  id: string;
+  source: 'kis' | 'fixture';
+  date_from: string;
+  date_to: string;
+  started_at: string;
+  finished_at: string | null;
+  rows_written: number;
+};
+export type ArchiveTargetPage = {
+  runId: string;
+  available: boolean;
+  items: string[];
+  total: number;
+  nextCursor: string | null;
+};
