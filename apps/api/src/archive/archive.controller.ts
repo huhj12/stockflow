@@ -486,11 +486,15 @@ export class ArchiveController {
           succeeded: { type: 'integer' },
           rows_written: { type: 'integer' },
           failure_codes: { type: 'array', items: { type: 'string' } },
+          failedCount: { type: 'integer', minimum: 0 },
         },
       },
     },
   })
-  runs() {
-    return this.repo.runs();
+  @ApiQuery({ name: 'source', required: false, enum: ['kis', 'fixture'] })
+  runs(@Query('source') inputSource: unknown) {
+    return this.repo.runs(
+      inputSource === undefined ? undefined : source(inputSource),
+    );
   }
 }

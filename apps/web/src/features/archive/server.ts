@@ -49,6 +49,7 @@ export async function requestArchive(
   search: string,
   authorization: string | null,
   signal?: AbortSignal,
+  project?: (value: unknown) => unknown,
 ) {
   const base = archiveBaseUrl();
   if (!base) return archiveError(404);
@@ -70,7 +71,10 @@ export async function requestArchive(
       return archiveError(
         [400, 401, 404].includes(response.status) ? response.status : 502,
       );
-    return Response.json(await response.json(), { headers: privateHeaders });
+    const body: unknown = await response.json();
+    return Response.json(project ? project(body) : body, {
+      headers: privateHeaders,
+    });
   } catch {
     return archiveError(502);
   }

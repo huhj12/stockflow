@@ -209,3 +209,50 @@
   margin: 6px 0 0;
   overflow-wrap: anywhere;
 }
+
+.archive-collection-history {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.archive-collection-history select {
+  display: block;
+  max-width: 100%;
+  width: 100%;
+  margin: 8px 0;
+  padding: 10px;
+  background: #111d31;
+  color: #e6edf7;
+  border: 1px solid #53647e;
+  border-radius: 6px;
+}
+.archive-collection-history button {
+  margin: 6px 8px 6px 0;
+  white-space: normal;
+}
+.archive-diagnosis {
+  margin-top: 16px;
+}
+.archive-diagnosis section {
+  border-top: 1px solid #53647e;
+  margin-top: 16px;
+  padding-top: 10px;
+}
+.archive-target-codes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+}
+.archive-issue-list {
+  padding-left: 24px;
+}
+.archive-issue-list li {
+  padding: 8px 0;
+  border-bottom: 1px solid #2c3b53;
+}
+
+.archive-collection-history label {
+  display: block;
+  margin-top: 12px;
+}

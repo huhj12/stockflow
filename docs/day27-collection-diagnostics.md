@@ -43,3 +43,7 @@ check는 READ ONLY 스냅샷에서 marker3·최대버전3·기존 테이블/mast
 격리 PostgreSQL: v2→v3 재실행/원본 보존·미지원 미래버전 거부, 부분 구간 저장 보존, 진단 횟수/범주, empty_result, 과거 unknown/스냅샷 부재, 두 페이지 순회, source 격리·인증/no-store·입력400·없는 실행404·Swagger, 중복 스냅샷의 전체 롤백. 실제 KIS는 호출하지 않고 source=kis의 합성 provider를 테스트 스키마에서만 사용한다.
 
 연결 리허설은 실패한 migrate가 진단 테이블/컬럼도 롤백함을 확인하고 기존 인증·차트·재시작 복구·일봉 지문 불변을 검증한다. 실행 수준 진단이나 전원 종료로 기록이 끊긴 상황은 완전한 원인 복원으로 표현하지 않는다.
+
+## DAY 33 후속 화면
+
+[개인 진단 화면](day33-collection-diagnosis-ui.md)에서 KIS 이력과 기존 issues/targets를 읽기 전용 BFF로 연결했다. 위의 BFF 미구현 설명은 DAY27 당시의 범위다. 운영 재수집 권한이나 기록 수정 API는 추가하지 않는다.
